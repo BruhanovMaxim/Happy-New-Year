@@ -639,7 +639,6 @@
       // Предгенерированные геометрические детали островка (в долях 0..1)
       let soilLipPoints = [];
       let islandFacets = [];
-      let ridgeHighlights = [];
       let islandRoots = [];
       let icicles = [];
       let iceShards = [];   // Куски расколовшихся в полёте сосулек
@@ -951,14 +950,6 @@
           pts: keys.map((k) => ({ u: P[k][0], v: P[k][1] })),
           color
         }));
-
-        // Тонкие световые грани (рёбра) для объёма
-        ridgeHighlights = [
-          [P.a0, P.a1, P.a2],
-          [P.a2, P.b2, P.c1],
-          [P.a3, P.b3, P.d1],
-          [P.b0, P.c0, P.d0]
-        ];
 
         // Тонкие корни, свисающие из-под почвенной шапки
         islandRoots = [
@@ -5134,19 +5125,6 @@
           // Скрываем микрозазоры между гранями
           ctx.strokeStyle = f.color;
           ctx.lineWidth = 0.65;
-          ctx.stroke();
-        }
-
-        // Тонкие световые рёбра на скале
-        ctx.strokeStyle = 'rgba(235, 215, 198, 0.065)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < ridgeHighlights.length; i++) {
-          const line = ridgeHighlights[i];
-          ctx.beginPath();
-          ctx.moveTo(L + line[0][0] * W, T + line[0][1] * H);
-          for (let k = 1; k < line.length; k++) {
-            ctx.lineTo(L + line[k][0] * W, T + line[k][1] * H);
-          }
           ctx.stroke();
         }
 
