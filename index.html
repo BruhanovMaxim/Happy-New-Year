@@ -447,13 +447,13 @@
       </svg>
         <span>Обновить островок</span>
       </button>
-      <a id="linkTelegram" class="menu-row" href="https://t.me/lifemax" target="_blank" rel="noopener noreferrer">
+      <a id="linkTelegram" class="menu-row" href="https://t.me/bmcube" target="_blank" rel="noopener noreferrer">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21.5 3.5 2.5 11l6.5 2.5L18 7l-6.5 8 6.5 5z" />
           <path d="M9 13.5V20l3-3.5" />
         </svg>
-        <span>Мой Telegram</span>
-        <span class="menu-state">@lifemax</span>
+        <span>Telegram</span>
+        <span class="menu-state">@bmcube</span>
       </a>
     </div>
 
@@ -639,7 +639,6 @@
       // Предгенерированные геометрические детали островка (в долях 0..1)
       let soilLipPoints = [];
       let islandFacets = [];
-      let islandRoots = [];
       let icicles = [];
       let iceShards = [];   // Куски расколовшихся в полёте сосулек
       let floatingShards = [];
@@ -885,8 +884,9 @@
 
         // Узловая сетка вершин гранёной скалы (нормализована по ширине 0..1 и высоте 0..1)
         const P = {
-          l0: [0.00, 0.06], l1: [0.14, 0.08], l2: [0.31, 0.09], l3: [0.50, 0.09],
-          l4: [0.69, 0.09], l5: [0.85, 0.08], l6: [1.00, 0.06],
+          // Верхний ряд спрятан под волнистой кромкой почвы, иначе между ними видна щель
+          l0: [0.00, 0.06], l1: [0.14, 0.06], l2: [0.31, 0.06], l3: [0.50, 0.06],
+          l4: [0.69, 0.06], l5: [0.85, 0.06], l6: [1.00, 0.06],
 
           a0: [0.04, 0.24], a1: [0.17, 0.31], a2: [0.34, 0.28], a3: [0.49, 0.33],
           a4: [0.67, 0.26], a5: [0.82, 0.30], a6: [0.96, 0.22],
@@ -951,15 +951,6 @@
           color
         }));
 
-        // Тонкие корни, свисающие из-под почвенной шапки
-        islandRoots = [
-          { u: 0.08, len: 0.24, bend: -0.025, w: 1.8 },
-          { u: 0.12, len: 0.15, bend: 0.018, w: 1.2 },
-          { u: 0.24, len: 0.19, bend: 0.014, w: 1.4 },
-          { u: 0.72, len: 0.21, bend: -0.016, w: 1.4 },
-          { u: 0.87, len: 0.16, bend: 0.02, w: 1.3 },
-          { u: 0.92, len: 0.26, bend: 0.028, w: 1.8 }
-        ];
 
         // Кристальные сосульки под кромкой снежной шапки
         seedIcicles();
@@ -5096,22 +5087,6 @@
         const L = 0;
         const T = 0;
 
-        // Тонкие свисающие корни под почвой
-        ctx.strokeStyle = '#382a22';
-        ctx.lineCap = 'round';
-        for (let i = 0; i < islandRoots.length; i++) {
-          const rt = islandRoots[i];
-          const x0 = L + rt.u * W;
-          const y0 = T + H * 0.09;
-          const x1 = x0 + rt.bend * W;
-          const y1 = y0 + rt.len * H;
-          ctx.lineWidth = rt.w;
-          ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.quadraticCurveTo(x0 + rt.bend * W * 0.3, y0 + rt.len * H * 0.55, x1, y1);
-          ctx.stroke();
-        }
-
         // Гранёные скальные полигоны островка
         for (let i = 0; i < islandFacets.length; i++) {
           const f = islandFacets[i];
@@ -5136,10 +5111,16 @@
         ctx.beginPath();
         ctx.moveTo(L - 4, T + 2);
         ctx.lineTo(L + W + 4, T + 2);
-        for (let i = soilLipPoints.length - 1; i >= 0; i--) {
+        // По бокам земля закругляется и уходит в скалу, а не обрывается торцом
+        const lipR = T + soilLipPoints[soilLipPoints.length - 1].v * H;
+        const lipL = T + soilLipPoints[0].v * H;
+        ctx.quadraticCurveTo(L + W + 3, T + (lipR - T) * 0.7, L + W * 0.98, lipR);
+        for (let i = soilLipPoints.length - 2; i > 0; i--) {
           const pt = soilLipPoints[i];
           ctx.lineTo(L + pt.u * W, T + pt.v * H);
         }
+        ctx.lineTo(L + W * 0.02, lipL);
+        ctx.quadraticCurveTo(L - 3, T + (lipL - T) * 0.7, L - 4, T + 2);
         ctx.closePath();
         ctx.fillStyle = soilGrad;
         ctx.fill();
@@ -5155,7 +5136,7 @@
 
       function drawSnowDrift() {
         const n = driftBins.length;
-        if (n < 2) return;
+        if (n < 24) return;
 
         const startX = island.left - DRIFT_OVERHANG;
         const span = island.width + DRIFT_OVERHANG * 2;
@@ -5165,10 +5146,24 @@
 
         // Основной мягкий контур сугроба
         ctx.beginPath();
-        ctx.moveTo(startX, baseY);
-        ctx.quadraticCurveTo(startX - 2, island.top + 1, startX + 3, island.top - driftBins[0]);
+        const endX = startX + span;
 
-        for (let i = 0; i < n - 1; i++) {
+        // Края: снег скругляется и мягкой шапкой облегает кромку земли
+        const topL = island.top - (driftBins[1] + driftBins[2]) / 2;
+        const topR = island.top - (driftBins[n - 2] + driftBins[n - 3]) / 2;
+        const hangL = baseY + 4 + Math.min(5, driftBins[5] * 0.3);
+        const hangR = baseY + 4 + Math.min(5, driftBins[n - 6] * 0.3);
+        const step = span / (n - 1);
+
+        ctx.moveTo(startX + 30, baseY + 1);
+        ctx.bezierCurveTo(startX + 22, baseY + 1, startX + 19, hangL, startX + 11, hangL);
+        ctx.bezierCurveTo(
+          startX + 1, hangL,
+          startX - 3, topL + 2 * (driftBins[2] - driftBins[1]) + 2,
+          startX + step * 1.5, topL
+        );
+
+        for (let i = 2; i < n - 2; i++) {
           const x0 = startX + (i / (n - 1)) * span;
           const y0 = island.top - driftBins[i];
           const x1 = startX + ((i + 1) / (n - 1)) * span;
@@ -5178,11 +5173,15 @@
           ctx.quadraticCurveTo(x0, y0, cx, cy);
         }
 
-        const endX = startX + span;
-        ctx.quadraticCurveTo(endX + 2, island.top + 1, endX, baseY);
+        ctx.bezierCurveTo(
+          endX + 3, topR + 2 * (driftBins[n - 3] - driftBins[n - 2]) + 2,
+          endX - 1, hangR,
+          endX - 11, hangR
+        );
+        ctx.bezierCurveTo(endX - 19, hangR, endX - 22, baseY + 1, endX - 30, baseY + 1);
 
         // Мягкая волнистая нижняя кромка сугроба поверх земли
-        for (let i = n - 1; i >= 0; i -= 4) {
+        for (let i = n - 13; i >= 12; i -= 4) {
           const x = startX + (i / (n - 1)) * span;
           const drip = Math.sin(i * 0.52) * 1.4 + 1.5;
           ctx.lineTo(x, baseY + drip);
