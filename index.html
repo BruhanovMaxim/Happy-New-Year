@@ -641,6 +641,9 @@
 
       // Одномерный массив высот сугроба
       let driftBins = [];
+      let driftCap = [];    // Предельная высота сугроба в каждой точке: волнистая и случайная
+      let driftFull = false; // Сугроб уже дорастал до предела
+      let scoopRange = null; // Откуда сейчас сгребают снег: [левый, правый] столбец
       let driftFirm = [];   // Уплотнение снега вокруг вмятин: там откос временно круче
 
       // Активные сущности
@@ -1057,6 +1060,8 @@
         } else {
           driftBins = new Array(newBinCount);
           driftFirm = [];
+          driftCap = [];
+          driftFull = false;
           seedInitialDrift();
           seedInitialSnowballs();
           grains = [];
@@ -1207,18 +1212,77 @@
       }
 
       /**
+       * Случайный волнистый предел высоты: несколько пологих волн разной длины
+       */
+      function rollDriftCap() {
+        const n = driftBins.length;
+        const waves = [300, 190, 120, 75].map((length) => ({
+          k: (Math.PI * 2 * BIN_SPACING) / (length * (0.75 + Math.random() * 0.5)),
+          amp: Math.pow(length / 300, 0.8) * (2 + Math.random() * 2.6),
+          phase: Math.random() * Math.PI * 2
+        }));
+        driftCap = Array.from({ length: n }, (_, i) => {
+          let h = MAX_DRIFT_HEIGHT - 7;
+          for (const w of waves) h += Math.sin(i * w.k + w.phase) * w.amp;
+          return Math.min(MAX_DRIFT_HEIGHT, h);
+        });
+      }
+
+      /** Там, где снег разворошили, он нарастёт уже другими буграми */
+      function reshapeDriftCap(from, to) {
+        const width = Math.max(10, (to - from) / 2);
+        for (let k = 0; k < 2; k++) {
+          const center = from + Math.random() * (to - from);
+          const sigma = width * (0.5 + Math.random() * 0.6);
+          const h = (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 3);
+          for (let i = 0; i < driftCap.length; i++) {
+            const d = (i - center) / sigma;
+            driftCap[i] = Math.max(
+              MAX_DRIFT_HEIGHT - 16,
+              Math.min(MAX_DRIFT_HEIGHT, driftCap[i] + h * Math.exp(-d * d))
+            );
+          }
+        }
+      }
+
+      /**
+       * Следит за пределом сугроба: лишний снег плавно оседает, а после того как
+       * сугроб дорос до верха и заметно убыл, следующая вершина будет новой
+       */
+      function settleDriftCap() {
+        const n = driftBins.length;
+        if (driftCap.length !== n) rollDriftCap();
+        let height = 0;
+        let cap = 0;
+        for (let i = 0; i < n; i++) {
+          if (driftBins[i] > driftCap[i]) driftBins[i] -= (driftBins[i] - driftCap[i]) * 0.012;
+          if (i > n * 0.25 && i < n * 0.75) {
+            height += driftBins[i];
+            cap += driftCap[i];
+          }
+        }
+        if (height > cap * 0.96) {
+          driftFull = true;
+        } else if (driftFull && height < cap * 0.82) {
+          driftFull = false;
+          rollDriftCap();
+        }
+      }
+
+      /**
        * Накопление снега на поверхности (+20% ускорение через SNOW_ACCUM_FACTOR)
        */
       function depositSnowAt(x, amount) {
         const idx = xToBinIndex(x);
         const spread = 5;
         const n = driftBins.length;
+        if (driftCap.length !== n) rollDriftCap();
         for (let offset = -spread; offset <= spread; offset++) {
           const i = idx + offset;
           if (i < 1 || i >= n - 1) continue;
           const weight = Math.exp(-(offset * offset) / 7.5);
           driftBins[i] = Math.min(
-            MAX_DRIFT_HEIGHT,
+            Math.max(driftCap[i], driftBins[i]),
             driftBins[i] + amount * weight * 0.48 * SNOW_ACCUM_FACTOR
           );
         }
@@ -1232,6 +1296,9 @@
         const idxCenter = xToBinIndex(x);
         const binRadius = Math.max(2, Math.round(radius / BIN_SPACING));
         let gathered = 0;
+        scoopRange = scoopRange
+          ? [Math.min(scoopRange[0], idxCenter), Math.max(scoopRange[1], idxCenter)]
+          : [idxCenter, idxCenter];
 
         for (let offset = -binRadius; offset <= binRadius; offset++) {
           const i = idxCenter + offset;
@@ -1281,6 +1348,7 @@
           if (t <= 0 || t >= 1) continue;
           driftBins[i] = Math.min(MAX_DRIFT_HEIGHT, driftBins[i] + lift * Math.sin(t * Math.PI) ** 2);
         }
+        reshapeDriftCap(center - reach, center + reach);
         return bowl * BIN_SPACING;
       }
 
@@ -4366,6 +4434,8 @@
       }
 
       function releasePointer() {
+        if (scoopRange) reshapeDriftCap(scoopRange[0], scoopRange[1]);
+        scoopRange = null;
         pointer.active = false;
         pointer.id = null;
         pointer.targetBall = null;
@@ -4770,6 +4840,7 @@
         while (relaxDebt >= 0.99) {
           relaxDebt -= 1;
           relaxDrift();
+          settleDriftCap();
         }
         updateTextSnow(dt);
         updateEdgeSlides(dt);
