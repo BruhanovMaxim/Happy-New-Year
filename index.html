@@ -584,7 +584,9 @@
       const GRAVITY = 880;              // Ускорение свободного падения (пикс/с²)
       const SNOW_ACCUM_FACTOR = 1.2;    // Ускорение накопления снега на +20%
       const SNOWBALL_MIN_R = 5.5;       // Минимальный радиус нового снежка
-      const SNOWBALL_MAX_R = 36;        // Максимальный радиус снежка
+      const SNOWBALL_MAX_R = 36;        // Максимальный радиус снежка (у каждого свой, 90–104% от этого)
+      const BALL_SEGMENTS = 48;         // Число точек контура снежка
+      const BALL_ROUGHNESS = 0.55;      // Насколько шары неровные: 0 — идеально круглые, 1 — как камни
       const TOSS_MAX_SPEED = 720;       // Предел скорости подброса вверх (чем больше, тем дольше полёт)
       const STACK_PRESS = 0.88;         // Насколько поставленные друг на друга шары вдавлены (1 = касание)
       const STACK_MAX_SPEED = 430;      // Быстрее этой скорости шар не прилипает, а разбивается
@@ -1084,7 +1086,42 @@
       }
 
       /**
-       * Создание объекта снежка с лёгкой живой неровностью
+       * Неповторимый контур снежка: овальность, случайные волны и несколько
+       * налипших комков и вмятин. Возвращает радиусы по кругу в долях r
+       */
+      function createBallOutline() {
+        const waves = [];
+        for (let k = 2; k <= 9; k++) {
+          waves.push({
+            k,
+            amp: (0.018 + Math.random() * 0.055) / Math.pow(k, 0.65),
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+        const lumps = Array.from({ length: 2 + Math.floor(Math.random() * 4) }, () => ({
+          a: Math.random() * Math.PI * 2,
+          width: 0.16 + Math.random() * 0.34,
+          h: (Math.random() < 0.6 ? 1 : -1) * (0.02 + Math.random() * 0.045)
+        }));
+
+        const outline = [];
+        for (let i = 0; i < BALL_SEGMENTS; i++) {
+          const a = (i / BALL_SEGMENTS) * Math.PI * 2;
+          let rad = 1;
+          for (const w of waves) rad += Math.sin(a * w.k + w.phase) * w.amp;
+          for (const l of lumps) {
+            const d = Math.atan2(Math.sin(a - l.a), Math.cos(a - l.a)) / l.width;
+            rad += l.h * Math.exp(-d * d);
+          }
+          outline.push(rad);
+        }
+        // Средний радиус остаётся равным r, чтобы шары ровно стояли друг на друге
+        const mean = outline.reduce((sum, v) => sum + v, 0) / BALL_SEGMENTS;
+        return outline.map((v) => 1 + Math.max(-0.075, Math.min(0.075, (v / mean - 1) * BALL_ROUGHNESS)));
+      }
+
+      /**
+       * Создание объекта снежка со своей формой и рисунком поверхности
        */
       function createSnowball(x, r, mode = 'resting') {
         const surfY = island.top - getDriftHeightAtX(x);
@@ -1105,11 +1142,18 @@
           coal: [],           // Кусочки угля: положение и размер в долях радиуса
           thrown: false,      // Брошен рукой — может разбить снеговика
           softLanding: false, // Оседает после потери опоры: не разбивается и несёт свои шары
-          bumpAmp1: 0.03 + Math.random() * 0.025,
-          bumpAmp2: 0.018 + Math.random() * 0.02,
-          bumpPhase1: Math.random() * Math.PI * 2,
-          bumpPhase2: Math.random() * Math.PI * 2,
-          specks: Array.from({ length: 6 }, () => ({
+          maxR: SNOWBALL_MAX_R * (0.9 + Math.random() * 0.14), // Свой предел размера
+          outline: createBallOutline(),
+          // Мягкие ямки и бугорки на поверхности
+          dimples: Array.from({ length: 3 + Math.floor(Math.random() * 4) }, () => ({
+            a: Math.random() * Math.PI * 2,
+            d: Math.sqrt(Math.random()) * 0.7,
+            s: 0.1 + Math.random() * 0.17,
+            squash: 0.55 + Math.random() * 0.45,
+            turn: Math.random() * Math.PI,
+            alpha: 0.12 + Math.random() * 0.16
+          })),
+          specks: Array.from({ length: 4 + Math.floor(Math.random() * 7) }, () => ({
             a: Math.random() * Math.PI * 2,
             d: 0.25 + Math.random() * 0.55,
             s: 0.8 + Math.random() * 1.1
@@ -4213,7 +4257,7 @@
           if (scooped > 0.02) {
             // Прирост площади пропорционален собранному снегу
             const area = Math.PI * ball.r * ball.r + scooped * 8.2 + absDx * 0.85;
-            ball.r = Math.min(SNOWBALL_MAX_R, Math.sqrt(area / Math.PI));
+            ball.r = Math.min(ball.maxR, Math.sqrt(area / Math.PI));
             if (Math.random() < 0.55) {
               spawnSnowPuffs(
                 x - Math.sign(dx) * ball.r * 0.4,
@@ -4769,19 +4813,19 @@
         ctx.translate(ball.x, ball.y);
         ctx.rotate(ball.angle);
 
-        const segs = 28;
+        // Плавная кривая через точки неповторимого контура
+        const pointAt = (i) => {
+          const k = (i + BALL_SEGMENTS) % BALL_SEGMENTS;
+          const a = (k / BALL_SEGMENTS) * Math.PI * 2;
+          const rad = ball.r * ball.outline[k];
+          return [Math.cos(a) * rad, Math.sin(a) * rad];
+        };
         ctx.beginPath();
-        for (let i = 0; i <= segs; i++) {
-          const a = (i / segs) * Math.PI * 2;
-          const wobble =
-            1 +
-            Math.sin(a * 3 + ball.bumpPhase1) * ball.bumpAmp1 +
-            Math.cos(a * 5 + ball.bumpPhase2) * ball.bumpAmp2;
-          const rad = ball.r * wobble;
-          const px = Math.cos(a) * rad;
-          const py = Math.sin(a) * rad;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+        for (let i = 0; i <= BALL_SEGMENTS; i++) {
+          const [px, py] = pointAt(i);
+          const [nx, ny] = pointAt(i + 1);
+          if (i === 0) ctx.moveTo((px + nx) / 2, (py + ny) / 2);
+          else ctx.quadraticCurveTo(px, py, (px + nx) / 2, (py + ny) / 2);
         }
         ctx.closePath();
 
@@ -4797,6 +4841,29 @@
         ctx.fillStyle = grad;
         ctx.fill();
         ctx.restore();
+
+        // Ямки: тень с освещённой стороны и светлая кромка напротив
+        const toLight = -Math.PI * 0.73 - ball.angle;
+        for (const dm of ball.dimples) {
+          const size = dm.s * ball.r;
+          const shift = size * 0.28;
+          const cx = Math.cos(dm.a) * dm.d * ball.r;
+          const cy = Math.sin(dm.a) * dm.d * ball.r;
+          for (const [dir, rgb] of [[-1, '255, 255, 255'], [1, '158, 168, 184']]) {
+            ctx.save();
+            ctx.translate(cx + Math.cos(toLight) * shift * dir, cy + Math.sin(toLight) * shift * dir);
+            ctx.rotate(dm.turn);
+            ctx.scale(1, dm.squash);
+            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+            g.addColorStop(0, `rgba(${rgb}, ${(dm.alpha * (dir < 0 ? 1.6 : 1.3)).toFixed(3)})`);
+            g.addColorStop(1, `rgba(${rgb}, 0)`);
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(0, 0, size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
 
         // Едва заметные крупинки внутри кома, чтобы хорошо читалось вращение
         for (let i = 0; i < ball.specks.length; i++) {
