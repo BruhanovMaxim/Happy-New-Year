@@ -410,6 +410,22 @@
       <span id="labelItems">Предметы</span>
     </button>
 
+    <!-- Поделиться: системное окно на телефоне, копирование ссылки на компьютере -->
+    <button
+      id="btnShare"
+      type="button"
+      class="hud-btn icon-only"
+      title="Поделиться"
+      aria-label="Поделиться"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <path d="M8.6 10.5 15.4 6.5M8.6 13.5l6.8 4" />
+      </svg>
+    </button>
+
     <!-- Общее меню: звук, обновление, Telegram -->
     <button
       id="btnMenu"
@@ -543,6 +559,7 @@
       const pickCarrot = document.getElementById('pickCarrot');
       const carrotPreview = document.getElementById('carrotPreview');
       const coalErase = document.getElementById('coalErase');
+      const btnShare = document.getElementById('btnShare');
       const btnMenu = document.getElementById('btnMenu');
       const mainMenu = document.getElementById('mainMenu');
       const labelSound = document.getElementById('labelSound');
@@ -5477,6 +5494,45 @@
         }
         playSnowPuff(0.055);
         showToast('Подсыпали свежего снега');
+      });
+
+      // Страница, открытая файлом с диска, делится опубликованным адресом
+      const shareUrl = /^https?:$/.test(location.protocol)
+        ? location.origin + location.pathname
+        : 'https://bruhanovmaxim.github.io/Happy-New-Year/';
+
+      async function copyText(text) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (err) {
+          // Старый способ: для браузеров, где буфер обмена закрыт
+          const field = document.createElement('textarea');
+          field.value = text;
+          field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;user-select:text;-webkit-user-select:text';
+          document.body.appendChild(field);
+          field.select();
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { /* копирование запрещено */ }
+          field.remove();
+          return ok;
+        }
+      }
+
+      btnShare.addEventListener('click', async () => {
+        if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+          try {
+            await navigator.share({
+              title: 'С Новым 2027 годом!',
+              text: 'С Новым 2027 годом! Слепите снеговика на снежном островке',
+              url: shareUrl
+            });
+            return;
+          } catch (err) {
+            if (err.name === 'AbortError') return; // Человек сам закрыл окно
+          }
+        }
+        showToast(await copyText(shareUrl) ? 'Ссылка скопирована' : 'Не удалось скопировать ссылку');
       });
 
       btnSound.addEventListener('click', () => {
