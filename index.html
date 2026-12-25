@@ -2597,27 +2597,11 @@
 
       /** Ёлка хранится в долях своей высоты: основание в (0, 0), макушка в (0, -1) */
       function createTree() {
-        const tiers = [];
-        for (let i = 0; i < 5; i++) {
-          const t = i / 4;
-          const bottom = -0.1 - i * 0.165;
-          const top = i === 4 ? -1 : bottom - (0.36 - 0.1 * t);
-          const half = 0.33 - 0.2 * t;
-          const edge = [];
-          const steps = 10 - i;
-          for (let k = 0; k <= steps; k++) {
-            const u = (k / steps) * 2 - 1;
-            const isTip = k % 2 === 0 || k === steps;
-            edge.push({
-              x: u * half,
-              y: bottom + (isTip ? 0.014 : -0.018) - Math.abs(u) * 0.02 + (Math.random() - 0.5) * 0.012,
-              isTip,
-              shade: (Math.random() - 0.5) * 7
-            });
-          }
-          tiers.push({ top, bottom, half, edge });
-        }
-        return { type: 'tree', x: 0, y: 0, vy: 0, state: 'resting', tiers, garlands: [] };
+        return {
+          type: 'tree', x: 0, y: 0, vy: 0, state: 'resting', garlands: [],
+          // Рисунок веток свой у каждой ёлки; look общий у неё и её полупрозрачной примерки
+          look: { seed: 1 + Math.floor(Math.random() * 1e9), h: 0, scale: 0, image: null }
+        };
       }
 
       function getTree() {
@@ -2625,7 +2609,7 @@
       }
 
       function treeHeight() {
-        return Math.max(110, Math.min(210, island.width * 0.5, island.baseTop - 130));
+        return Math.max(110, Math.min(210, island.width * 0.5, island.baseTop - 130)) + 10;
       }
 
       function giftScale() {
@@ -2633,13 +2617,9 @@
       }
 
       /** Полуширина силуэта ёлки на высоте v (в долях высоты) */
-      function treeHalfWidth(tree, v) {
-        let half = 0.02;
-        for (const t of tree.tiers) {
-          if (v < t.top || v > t.bottom + 0.01) continue;
-          half = Math.max(half, t.half * Math.min(1, (v - t.top) / (t.bottom - t.top)));
-        }
-        return half;
+      function treeHalfWidth(v) {
+        if (v > -0.07 || v < -1) return 0.02;
+        return 0.015 + 0.325 * Math.pow(Math.min(1, (v + 1) / 0.86), 0.9);
       }
 
       function itemRestY(item) {
@@ -2665,7 +2645,7 @@
           } else {
             const h = treeHeight();
             const v = (y - it.y) / h;
-            if (v <= 0 && v >= -1.03 && Math.abs(x - it.x) / h <= treeHalfWidth(it, v) + 0.03) return it;
+            if (v <= 0 && v >= -1.03 && Math.abs(x - it.x) / h <= treeHalfWidth(v) + 0.03) return it;
           }
         }
         return null;
@@ -2737,7 +2717,7 @@
         const h = treeHeight();
         // Провод не выходит за силуэт ёлки: лишнее прижимается к краю веток
         const v = Math.max(-0.985, Math.min(-0.09, (y - tree.y) / h));
-        const limit = treeHalfWidth(tree, v) + 0.012;
+        const limit = treeHalfWidth(v) + 0.012;
         const u = Math.max(-limit, Math.min(limit, (x - tree.x) / h));
         const last = garland.points[garland.points.length - 1];
         if (last && Math.hypot(u - last.x, v - last.y) < 0.012) return;
@@ -2777,63 +2757,243 @@
 
       // ---------- Отрисовка ----------
       function drawTree(c, tree, h) {
+        const { look } = tree;
+        const scale = Math.max(2, dpr);
+        if (!look.image || Math.abs(look.h - h) > 0.5 || look.scale !== scale) {
+          look.image = renderTree(look.seed, h * scale);
+          look.h = h;
+          look.scale = scale;
+        }
+
         c.save();
         const gust = WEATHER.windBase;
         const sway = Math.sin(simTime * 1.3) * 0.005 + (gust / 62) * 0.012 * (1 + Math.sin(simTime * 3.1) * 0.4);
         c.transform(h, 0, -sway * h, h, 0, 0);
+        c.drawImage(look.image, -0.45, -1.08, 0.9, 1.12);
+        for (const g of tree.garlands) drawGarland(c, g);
+        c.restore();
+      }
 
-        c.fillStyle = '#4b3427';
-        c.fillRect(-0.035, -0.16, 0.07, 0.165);
-        c.fillStyle = 'rgba(18, 12, 9, 0.35)';
-        c.fillRect(0.005, -0.16, 0.03, 0.165);
+      /**
+       * Подробная ель: ярусы лап с хвоей от дальних к ближним, ствол с корой, снег и шишки.
+       * Координаты в долях высоты: основание в (0, 0), макушка в (0, -1)
+       */
+      function renderTree(seed, size) {
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(0.9 * size);
+        cv.height = Math.ceil(1.12 * size);
+        const c = cv.getContext('2d');
+        c.scale(size, size);
+        c.translate(0.45, 1.08);
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
 
-        for (let i = 0; i < tree.tiers.length; i++) {
-          const t = tree.tiers[i];
-          for (let k = 0; k < t.edge.length - 1; k++) {
-            const a = t.edge[k];
-            const b = t.edge[k + 1];
-            // Свет слева сверху, верхние ярусы светлее
-            const side = (a.x + b.x) / (2 * t.half);
-            const light = 25 + i * 1.6 - side * 6.5 + a.shade * 0.55;
-            c.fillStyle = `hsl(${156 - i * 2}, 33%, ${light.toFixed(1)}%)`;
-            c.strokeStyle = c.fillStyle;
-            c.lineWidth = 0.004;
-            c.beginPath();
-            c.moveTo(0, t.top);
-            c.lineTo(a.x, a.y);
-            c.lineTo(b.x, b.y);
-            c.closePath();
-            c.fill();
-            c.stroke();
-          }
-          // Снег на кончиках веток
-          c.fillStyle = 'rgba(240, 242, 241, 0.86)';
-          for (let k = 0; k < t.edge.length; k++) {
-            const p = t.edge[k];
-            if (!p.isTip) continue;
-            const l = t.edge[k - 1];
-            const r = t.edge[k + 1];
-            c.beginPath();
-            c.moveTo(p.x, p.y);
-            if (l) c.lineTo(p.x + (l.x - p.x) * 0.62, p.y + (l.y - p.y) * 0.62);
-            c.lineTo(p.x * 0.9, p.y + (t.top - p.y) * 0.1);
-            if (r) c.lineTo(p.x + (r.x - p.x) * 0.62, p.y + (r.y - p.y) * 0.62);
-            c.closePath();
-            c.fill();
-          }
-        }
-        // Снежная шапка на макушке
+        let state = seed;
+        const rnd = () => {
+          state = (state * 16807) % 2147483647;
+          return state / 2147483647;
+        };
+        const spread = (v) => (rnd() - 0.5) * 2 * v;
+
+        // Ствол с корой
+        const bark = c.createLinearGradient(-0.032, 0, 0.032, 0);
+        bark.addColorStop(0, '#5d4231');
+        bark.addColorStop(0.35, '#765643');
+        bark.addColorStop(1, '#2c1d15');
+        c.fillStyle = bark;
         c.beginPath();
-        c.moveTo(0, -1.006);
-        c.lineTo(-0.03, -0.945);
-        c.lineTo(-0.008, -0.957);
-        c.lineTo(0.012, -0.94);
-        c.lineTo(0.027, -0.952);
+        c.moveTo(-0.04, 0.012);
+        c.quadraticCurveTo(-0.027, -0.03, -0.025, -0.2);
+        c.lineTo(0.025, -0.2);
+        c.quadraticCurveTo(0.027, -0.03, 0.04, 0.012);
+        c.closePath();
+        c.fill();
+        for (let k = 0; k < 34; k++) {
+          const x = spread(0.026);
+          const y = -0.19 + rnd() * 0.19;
+          c.strokeStyle = rnd() < 0.6 ? 'rgba(28, 17, 11, 0.55)' : 'rgba(168, 128, 100, 0.35)';
+          c.lineWidth = 0.002 + rnd() * 0.002;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.quadraticCurveTo(x + spread(0.005), y + 0.012, x + spread(0.004), y + 0.018 + rnd() * 0.018);
+          c.stroke();
+        }
+
+        // Тёмная глубина кроны, чтобы сквозь ветки не просвечивал фон
+        c.fillStyle = '#0c2019';
+        c.beginPath();
+        c.moveTo(0, -0.97);
+        for (let k = 1; k <= 24; k++) {
+          const v = -0.97 + (k / 24) * 0.84;
+          c.lineTo(treeHalfWidth(v) * (k % 2 ? 0.72 : 0.56), v);
+        }
+        for (let k = 24; k >= 1; k--) {
+          const v = -0.97 + (k / 24) * 0.84;
+          c.lineTo(-treeHalfWidth(v) * (k % 2 ? 0.72 : 0.56), v);
+        }
         c.closePath();
         c.fill();
 
-        for (const g of tree.garlands) drawGarland(c, g);
-        c.restore();
+        const curveAt = (q, t) => {
+          const n = 1 - t;
+          return [
+            n * n * q[0] + 2 * n * t * q[2] + t * t * q[4],
+            n * n * q[1] + 2 * n * t * q[3] + t * t * q[5]
+          ];
+        };
+        const lineTo = (x0, y0, x1, y1, sag) => [x0, y0, x0 + (x1 - x0) * 0.55, y0 + (y1 - y0) * 0.5 + sag, x1, y1];
+
+        // Хвоя вдоль веточки: три оттенка, каждый одним контуром
+        const needles = (q, length, light, hue) => {
+          const reach = Math.hypot(q[4] - q[0], q[5] - q[1]);
+          const steps = Math.max(5, Math.ceil(reach / 0.0052));
+          for (let shade = 0; shade < 3; shade++) {
+            c.strokeStyle = `hsl(${(hue + shade * -4).toFixed(0)}, ${40 - shade * 3}%, ${(light + (shade - 1) * 6).toFixed(1)}%)`;
+            c.lineWidth = 0.0027;
+            c.beginPath();
+            for (let k = shade; k <= steps; k += 3) {
+              const t = k / steps;
+              const [x, y] = curveAt(q, t);
+              const [bx, by] = curveAt(q, Math.min(1, t + 0.05));
+              const [ax, ay] = curveAt(q, Math.max(0, t - 0.05));
+              const dir = Math.atan2(by - ay, bx - ax);
+              for (const side of [-1, 1]) {
+                const a = dir + side * (0.55 + rnd() * 0.5) * (1 - t * 0.45);
+                const l = length * (0.7 + rnd() * 0.5) * (1 - t * 0.3);
+                c.moveTo(x, y);
+                c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l + l * 0.12);
+              }
+            }
+            c.stroke();
+          }
+        };
+
+        // Снег лежит на конце лапы пышными комками, снизу у них холодная тень
+        const snowOn = (q, from, to, size2) => {
+          const lumps = [];
+          const count = 3 + Math.floor(rnd() * 2);
+          for (let k = 0; k < count; k++) {
+            const t = from + ((to - from) * k) / (count - 1);
+            const [x, y] = curveAt(q, t);
+            const swell = 0.6 + 0.4 * Math.sin(((k + 0.6) / count) * Math.PI);
+            lumps.push([x + spread(0.004), y - size2 * 0.3, size2 * swell * (0.85 + rnd() * 0.4), spread(0.25)]);
+          }
+          const trace = (color, dy, grow) => {
+            c.fillStyle = color;
+            for (const [x, y, r, turn] of lumps) {
+              c.beginPath();
+              c.ellipse(x, y + dy, r * grow, r * 0.5 * grow, turn, 0, Math.PI * 2);
+              c.fill();
+            }
+          };
+          trace('rgba(96, 128, 152, 0.8)', size2 * 0.24, 1.02);
+          trace('#dfe7ec', size2 * 0.08, 1);
+          trace('#fafbfb', -size2 * 0.06, 0.84);
+        };
+
+        const cone = (x, y) => {
+          c.fillStyle = '#4a2c1b';
+          c.beginPath();
+          c.ellipse(x, y + 0.017, 0.0085, 0.019, 0, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = '#a06f47';
+          c.lineWidth = 0.0022;
+          for (let k = 0; k < 5; k++) {
+            const cy = y + 0.005 + k * 0.0062;
+            const half = 0.0072 * Math.sin(((k + 1) / 6) * Math.PI);
+            c.beginPath();
+            c.moveTo(x - half, cy);
+            c.quadraticCurveTo(x, cy + 0.005, x + half, cy);
+            c.stroke();
+          }
+        };
+
+        // Лапы: снизу вверх, в каждом ярусе от дальних к ближним
+        const whorls = 11;
+        for (let i = 0; i < whorls; i++) {
+          const p = i / (whorls - 1);
+          const rootY = -0.245 - p * 0.69;
+          const reach = treeHalfWidth(Math.min(-0.13, rootY + 0.09)) * 1.02;
+          const count = Math.round(13 - p * 6);
+          const boughs = [];
+          for (let k = 0; k < count; k++) {
+            // u: −1 слева, 1 справа; depth: 1 — лапа смотрит на нас
+            const turn = ((k + 0.5) / count) * Math.PI + spread(0.1);
+            boughs.push({ u: -Math.cos(turn), depth: Math.sin(turn) });
+          }
+          boughs.sort((a, b) => a.depth - b.depth);
+
+          // Глубокая тень под ярусом отделяет его от нижнего
+          const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+          shade.addColorStop(0, 'rgba(4, 16, 12, 0.6)');
+          shade.addColorStop(0.65, 'rgba(4, 16, 12, 0.4)');
+          shade.addColorStop(1, 'rgba(4, 16, 12, 0)');
+          c.save();
+          c.globalCompositeOperation = 'source-atop';
+          c.translate(0, rootY + reach * 0.24);
+          c.scale(reach * 0.95, reach * 0.17 + 0.012);
+          c.fillStyle = shade;
+          c.beginPath();
+          c.arc(0, 0, 1, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+
+          for (const { u, depth } of boughs) {
+            const long = reach * (0.9 + rnd() * 0.16);
+            const tipX = u * long;
+            const tipY = rootY + 0.02 + long * (0.26 + depth * 0.15) + spread(0.008);
+            const q = lineTo(u * 0.012, rootY, tipX, tipY, 0.012 * (1 - p * 0.6));
+            const light = 22 + p * 5 - u * 7 + depth * 4 + spread(3);
+            const hue = 152 + spread(7);
+            const needle = 0.021 - p * 0.006;
+
+            // Тень под лапой отделяет её от нижних
+            c.strokeStyle = 'rgba(5, 18, 14, 0.4)';
+            c.lineWidth = 0.02 - p * 0.008;
+            c.beginPath();
+            c.moveTo(q[0], q[1] + 0.014);
+            c.quadraticCurveTo(q[2], q[3] + 0.014, q[4] * 0.95, q[5] + 0.01);
+            c.stroke();
+
+            c.strokeStyle = '#3a2a1e';
+            c.lineWidth = 0.0042;
+            c.beginPath();
+            c.moveTo(q[0], q[1]);
+            c.quadraticCurveTo(q[2], q[3], q[4], q[5]);
+            c.stroke();
+
+            // Боковые веточки
+            const dir = Math.atan2(q[5] - q[1], q[4] - q[0]);
+            const size2 = Math.hypot(q[4] - q[0], q[5] - q[1]);
+            for (const t of [0.35, 0.55, 0.75]) {
+              for (const side of [-1, 1]) {
+                const [x, y] = curveAt(q, t);
+                const a = dir + side * (0.55 + rnd() * 0.25);
+                const l = size2 * (0.42 - t * 0.26) * (0.85 + rnd() * 0.3);
+                needles(lineTo(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l + l * 0.1, 0.002), needle * 0.8, light - 2.5, hue);
+              }
+            }
+            needles(q, needle, light + 1.5, hue);
+
+            if (rnd() < 0.78) {
+              const from = 0.62 + rnd() * 0.14;
+              snowOn(q, from, 0.9 + rnd() * 0.08, (0.014 + rnd() * 0.008) * (1 - p * 0.45));
+              // Несколько иголок поверх снега, чтобы он лежал в хвое, а не на ней
+              const [sx, sy] = curveAt(q, 0.86);
+              needles(lineTo(sx, sy, q[4], q[5], 0), needle * 0.8, light + 4, hue);
+            }
+            if (i > 1 && i < 11 && depth > 0.45 && rnd() < 0.09) cone(tipX * 0.86, tipY - 0.002);
+          }
+        }
+
+        // Верхушка с побегом и снежной шапочкой
+        needles([0, -0.9, 0.001, -0.95, 0, -0.995], 0.018, 31, 150);
+        for (const side of [-1, 1]) {
+          needles(lineTo(0, -0.945, side * 0.026, -0.962, 0.004), 0.013, 30 - side * 3, 150);
+        }
+        snowOn([-0.017, -0.955, 0, -0.962, 0.017, -0.955], 0.1, 0.9, 0.0085);
+        snowOn([-0.002, -0.984, 0, -0.988, 0.003, -0.985], 0, 1, 0.0055);
+        return cv;
       }
 
       function drawGarland(c, g) {
