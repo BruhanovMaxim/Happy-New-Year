@@ -600,6 +600,9 @@
       const TEXT_SNOW_SLOPE = 0.85;     // Насколько круто снег нарастает от края буквы к середине
       const TEXT_SNOW_DEPOSIT = 1.5;    // Сколько снега приносит на буквы одна снежинка
       const SLIDE_DURATION = 0.9;       // Длительность одного осыпания (с)
+      const ICICLE_COUNT = 14;          // Сколько сосулек висит под островком
+      const ICICLE_GROWTH = 0.05;       // Средний рост сосульки: 5% исходного размера в секунду (+100% за 20 с)
+      const ICICLE_FULL = 2;            // Дорастает до +100% исходного размера и отваливается
       const MAX_GRAINS = 420;           // Предел числа осыпающихся крупинок
 
       // Параметры режимов снегопада
@@ -660,6 +663,7 @@
       let ridgeHighlights = [];
       let islandRoots = [];
       let icicles = [];
+      let iceShards = [];   // Куски расколовшихся в полёте сосулек
       let floatingShards = [];
       let snowSparkles = [];
 
@@ -937,18 +941,7 @@
         ];
 
         // Кристальные сосульки под кромкой снежной шапки
-        icicles = [];
-        const icicleSpots = [0.03, 0.06, 0.11, 0.19, 0.28, 0.37, 0.44, 0.56, 0.64, 0.74, 0.81, 0.89, 0.94, 0.97];
-        for (let i = 0; i < icicleSpots.length; i++) {
-          const seed = Math.sin(i * 12.9898) * 43758.5453;
-          const rnd = seed - Math.floor(seed);
-          icicles.push({
-            u: icicleSpots[i],
-            len: 10 + rnd * 26,
-            halfW: 2.2 + rnd * 2.5,
-            tint: 0.65 + rnd * 0.25
-          });
-        }
+        seedIcicles();
 
         // Небольшие левитирующие осколки камня вокруг и под островком
         floatingShards = [
@@ -1421,16 +1414,33 @@
       }
 
       /**
-       * Ледяные буквы: по расстоянию до края строится выпуклая поверхность, она освещается
-       * сверху слева, а внутри видны мутная толща, трещины и пузырьки воздуха
+       * Ледяные буквы поздравления
        */
       function buildIceText(rect) {
         const fontSize = parseFloat(getComputedStyle(greetingText).fontSize);
-        const scale = Math.max(2, dpr);
         const pad = Math.ceil(fontSize * 0.4);
-        const w = Math.ceil((rect.width + pad * 2) * scale);
-        const h = Math.ceil((rect.height + pad * 2) * scale);
-        const em = fontSize * scale;
+        return renderIce({
+          width: rect.width,
+          height: rect.height,
+          pad,
+          grain: fontSize,
+          seed: 2027,
+          cracks: Math.round((rect.width / fontSize) * 3.2),
+          bubbles: Math.round((rect.width / fontSize) * 16),
+          paint: (c) => paintGreeting(c, rect, pad, pad)
+        });
+      }
+
+      /**
+       * Превращает нарисованный силуэт в лёд: по расстоянию до края строится выпуклая
+       * поверхность, она освещается сверху слева, а внутри видны мутная толща, трещины
+       * и пузырьки воздуха. grain — масштаб рисунка льда, для букв равен кеглю
+       */
+      function renderIce({ width, height: spanY, pad, grain, seed, cracks, bubbles, paint }) {
+        const scale = Math.max(2, dpr);
+        const w = Math.ceil((width + pad * 2) * scale);
+        const h = Math.ceil((spanY + pad * 2) * scale);
+        const em = grain * scale;
 
         const makeCanvas = () => {
           const cv = document.createElement('canvas');
@@ -1441,12 +1451,11 @@
         const face = makeCanvas();
         const fc = face.getContext('2d', { willReadFrequently: true });
         fc.scale(scale, scale);
-        paintGreeting(fc, rect, pad, pad);
+        paint(fc);
         const img = fc.getImageData(0, 0, w, h);
         const px = img.data;
 
         // Свой генератор: рисунок льда не меняется при изменении размера окна
-        let seed = 2027;
         const rnd = () => {
           seed = (seed * 16807) % 2147483647;
           return seed / 2147483647;
@@ -1465,7 +1474,7 @@
           return top * (1 - v) + low * v;
         };
 
-        // Расстояние до края буквы (два прохода)
+        // Расстояние до края силуэта (два прохода)
         const dist = new Float32Array(w * h);
         for (let i = 0; i < dist.length; i++) dist[i] = px[i * 4 + 3] > 127 ? 1e6 : 0;
         const pull = (i, j, d) => { if (dist[j] + d < dist[i]) dist[i] = dist[j] + d; };
@@ -1503,7 +1512,7 @@
         const MID = [138, 188, 212];
         const PALE = [230, 244, 250];
         for (let y = 2; y < h - 2; y++) {
-          const v = clamp01((y / scale - pad) / rect.height);
+          const v = clamp01((y / scale - pad) / spanY);
           for (let x = 2; x < w - 2; x++) {
             const i = y * w + x;
             if (!px[i * 4 + 3]) continue;
@@ -1541,19 +1550,18 @@
         }
         fc.putImageData(img, 0, 0);
 
-        // Трещины и пузырьки — только внутри букв
+        // Трещины и пузырьки — только внутри силуэта
         fc.globalCompositeOperation = 'source-atop';
         fc.lineCap = 'round';
-        const cracks = Math.round((rect.width / fontSize) * 3.2);
         for (let n = 0; n < cracks; n++) {
-          let x = pad + rnd() * rect.width;
-          let y = pad + rect.height * (0.15 + rnd() * 0.7);
+          let x = pad + rnd() * width;
+          let y = pad + spanY * (0.15 + rnd() * 0.7);
           let a = rnd() * Math.PI * 2;
           const points = [[x, y]];
           const steps = 3 + Math.floor(rnd() * 4);
           for (let k = 0; k < steps; k++) {
             a += (rnd() - 0.5) * 1.3;
-            const len = fontSize * (0.05 + rnd() * 0.1);
+            const len = grain * (0.05 + rnd() * 0.1);
             x += Math.cos(a) * len;
             y += Math.sin(a) * len;
             points.push([x, y]);
@@ -1561,17 +1569,16 @@
           // Тёмная тень рядом со светлой линией даёт трещине глубину
           for (const [shift, color] of [[0.55, 'rgba(18, 66, 108, 0.38)'], [0, 'rgba(240, 252, 255, 0.72)']]) {
             fc.strokeStyle = color;
-            fc.lineWidth = fontSize * 0.012 + 0.15;
+            fc.lineWidth = grain * 0.012 + 0.15;
             fc.beginPath();
             points.forEach(([a1, b1], k) => (k ? fc.lineTo(a1 + shift, b1 + shift) : fc.moveTo(a1 + shift, b1 + shift)));
             fc.stroke();
           }
         }
-        const bubbles = Math.round((rect.width / fontSize) * 16);
         for (let n = 0; n < bubbles; n++) {
-          const x = pad + rnd() * rect.width;
-          const y = pad + rnd() * rect.height;
-          const r = fontSize * (0.005 + rnd() * rnd() * 0.02);
+          const x = pad + rnd() * width;
+          const y = pad + rnd() * spanY;
+          const r = grain * (0.005 + rnd() * rnd() * 0.02);
           fc.fillStyle = 'rgba(24, 78, 122, 0.3)';
           fc.beginPath();
           fc.arc(x, y, r, 0, Math.PI * 2);
@@ -1582,13 +1589,260 @@
           fc.fill();
         }
 
-        // Мягкое холодное свечение вокруг букв
+        // Мягкое холодное свечение вокруг льда
         const image = makeCanvas();
         const c = image.getContext('2d');
         c.shadowColor = 'rgba(170, 215, 240, 0.16)';
         c.shadowBlur = em * 0.2;
         c.drawImage(face, 0, 0);
         return { image, pad, width: w / scale, height: h / scale };
+      }
+
+      // ------------------------------------------------------------
+      // Сосульки
+      // ------------------------------------------------------------
+
+      /**
+       * Новая сосулька со своим размером, формой и скоростью роста.
+       * size — доля исходной длины: 0 — только появилась, 1 — исходная, 2 — пора падать
+       */
+      function createIcicle(u, size) {
+        const len = 9 + Math.pow(Math.random(), 1.3) * 27;
+        const fullLen = len * ICICLE_FULL;
+        const halfW = 3 + (len / 36) * 3.2 + Math.random() * 1.3;
+        const bend = (Math.random() - 0.5) * halfW * 0.9;
+        const waves = 2.5 + Math.random() * 3;
+        const phase = Math.random() * Math.PI * 2;
+        const pad = 3;
+        // Неровный скол у корня: виден, когда сосулька отломится
+        const chips = [0.55, 0.15, -0.25, -0.6].map((at) => [at, Math.random() * Math.min(5, halfW * 0.8)]);
+
+        // Силуэт: широкий корень, кольцевые наплывы и скруглённый тонкий кончик
+        const paint = (c) => {
+          const cx = pad + halfW * 1.5;
+          const steps = 40;
+          const side = (dir) => (k) => {
+            const t = k / steps;
+            const taper = Math.pow(1 - t, 0.8) * 0.86 + 0.09 * (1 - t * t);
+            const root = 0.16 * Math.exp(-t * 14);
+            const rings = 1 + 0.09 * Math.sin(t * waves * Math.PI * 2 + phase + dir * 0.5) * (1 - t);
+            const half = Math.max(0.55 * Math.sqrt(1 - t), halfW * (taper + root) * rings);
+            return [cx + bend * t * t + dir * half, pad + t * fullLen];
+          };
+          c.beginPath();
+          for (let k = 0; k <= steps; k++) c.lineTo(...side(-1)(k));
+          for (let k = steps; k >= 0; k--) c.lineTo(...side(1)(k));
+          for (const [at, depth] of chips) c.lineTo(cx + at * halfW, pad + depth);
+          c.closePath();
+          c.fill();
+        };
+
+        const ice = renderIce({
+          width: halfW * 3,
+          height: fullLen,
+          pad,
+          grain: 40,
+          seed: 1 + Math.floor(Math.random() * 1e9),
+          cracks: 1 + Math.round(fullLen / 22),
+          bubbles: Math.round(fullLen / 5),
+          paint
+        });
+
+        return {
+          u, size, ice, len, halfW,
+          speed: ICICLE_GROWTH * (0.8 + Math.random() * 0.45),
+          falling: false,
+          x: 0, y: 0, vx: 0, vy: 0, angle: 0, spin: 0
+        };
+      }
+
+      function seedIcicles() {
+        icicles = [];
+        iceShards = [];
+        for (let i = 0; i < ICICLE_COUNT; i++) {
+          // Стартуют с исходного размера, вразброс вдоль всей кромки
+          const u = 0.03 + ((i + 0.15 + Math.random() * 0.7) / ICICLE_COUNT) * 0.94;
+          icicles.push(createIcicle(u, 1));
+        }
+      }
+
+      /**
+       * Случайное место под кромкой, по возможности не вплотную к другим сосулькам
+       */
+      function findIcicleSpot() {
+        let best = 0.5;
+        let bestGap = -1;
+        for (let k = 0; k < 12; k++) {
+          const u = 0.03 + Math.random() * 0.94;
+          let gap = Infinity;
+          for (const ic of icicles) {
+            if (!ic.falling) gap = Math.min(gap, Math.abs(ic.u - u) * island.width);
+          }
+          if (gap > 16) return u;
+          if (gap > bestGap) {
+            bestGap = gap;
+            best = u;
+          }
+        }
+        return best;
+      }
+
+      function updateIcicles(dt) {
+        for (let i = icicles.length - 1; i >= 0; i--) {
+          const ic = icicles[i];
+          if (ic.falling) {
+            ic.vy += GRAVITY * dt;
+            ic.x += ic.vx * dt;
+            ic.y += ic.vy * dt;
+            ic.angle += ic.spin * dt;
+            ic.crackIn -= dt;
+            if (ic.crackIn <= 0) {
+              splitIcicle(ic);
+              icicles.splice(i, 1);
+            }
+            continue;
+          }
+
+          ic.size += ic.speed * dt;
+          if (ic.size < ICICLE_FULL) continue;
+
+          // Доросла — отламывается у корня, а новая зарождается в другом месте
+          ic.size = ICICLE_FULL;
+          ic.falling = true;
+          ic.crackIn = 0.06 + Math.random() * 0.2;
+          ic.x = island.left + ic.u * island.width;
+          ic.y = island.top + 4;
+          ic.vx = (Math.random() - 0.5) * 14;
+          ic.spin = (Math.random() - 0.5) * 0.7;
+          for (let k = 0; k < 5; k++) {
+            spawnGrain(
+              ic.x + (Math.random() - 0.5) * ic.halfW * 2,
+              island.top + 13,
+              (Math.random() - 0.5) * 40,
+              Math.random() * 30
+            );
+          }
+          icicles.push(createIcicle(findIcicleSpot(), 0));
+        }
+
+        for (let i = iceShards.length - 1; i >= 0; i--) {
+          const sh = iceShards[i];
+          sh.vy += GRAVITY * dt;
+          sh.x += sh.vx * dt;
+          sh.y += sh.vy * dt;
+          sh.angle += sh.spin * dt;
+          if (sh.y > viewportH + 50) iceShards.splice(i, 1);
+        }
+      }
+
+      /**
+       * Раскалывает летящую сосульку на 2–3 куска: они слегка расходятся
+       * и вращаются каждый по-своему
+       */
+      function splitIcicle(ic) {
+        const { ice, halfW } = ic;
+        const length = ic.len * ICICLE_FULL;
+        const rootX = ice.pad + halfW * 1.5;
+        const cuts = Math.random() < 0.5
+          ? [0.36 + Math.random() * 0.24]
+          : [0.24 + Math.random() * 0.12, 0.52 + Math.random() * 0.16];
+
+        // Линии скола: ломаные и наклонные, общие для соседних кусков
+        const lines = cuts.map((at) => {
+          const y = ice.pad + at * length;
+          const tilt = (Math.random() - 0.5) * halfW * 1.4;
+          return [-1, -0.5, -0.15, 0.2, 0.55, 1].map((k) => [
+            rootX + k * halfW * 1.5,
+            y + tilt * k + (Math.random() - 0.5) * halfW * 0.7
+          ]);
+        });
+        const top = [[0, 0], [ice.width, 0]];
+        const bottom = [[0, ice.height], [ice.width, ice.height]];
+        const edges = [top, ...lines, bottom];
+        const cos = Math.cos(ic.angle);
+        const sin = Math.sin(ic.angle);
+        const firstSide = Math.random() < 0.5 ? -1 : 1;
+
+        for (let n = 0; n < edges.length - 1; n++) {
+          const image = document.createElement('canvas');
+          image.width = ice.image.width;
+          image.height = ice.image.height;
+          const c = image.getContext('2d');
+          c.scale(image.width / ice.width, image.height / ice.height);
+          c.beginPath();
+          for (const pt of edges[n]) c.lineTo(pt[0], pt[1]);
+          for (const pt of edges[n + 1].slice().reverse()) c.lineTo(pt[0], pt[1]);
+          c.closePath();
+          c.clip();
+          c.drawImage(ice.image, 0, 0, ice.width, ice.height);
+
+          // Свежий скол светлее остального льда
+          c.globalCompositeOperation = 'source-atop';
+          c.strokeStyle = 'rgba(240, 250, 255, 0.85)';
+          c.lineWidth = 1.4;
+          for (const line of [edges[n], edges[n + 1]]) {
+            if (line === top || line === bottom) continue;
+            c.beginPath();
+            for (const pt of line) c.lineTo(pt[0], pt[1]);
+            c.stroke();
+          }
+
+          // Кусок вращается вокруг своей середины
+          const from = n === 0 ? 0 : cuts[n - 1];
+          const to = n === cuts.length ? 1 : cuts[n];
+          const midY = ((from + to) / 2) * length;
+          const side = n % 2 ? -firstSide : firstSide;
+          iceShards.push({
+            image,
+            width: ice.width,
+            height: ice.height,
+            pivotX: rootX,
+            pivotY: ice.pad + midY,
+            x: ic.x - sin * midY,
+            y: ic.y + cos * midY,
+            vx: ic.vx + side * (12 + Math.random() * 26),
+            vy: ic.vy + n * (14 + Math.random() * 22),
+            angle: ic.angle,
+            spin: side * (0.9 + Math.random() * 2.4)
+          });
+          if (n > 0) {
+            const cutY = from * length;
+            for (let k = 0; k < 3; k++) {
+              spawnGrain(
+                ic.x - sin * cutY, ic.y + cos * cutY,
+                (Math.random() - 0.5) * 90, ic.vy * 0.6 + (Math.random() - 0.5) * 60
+              );
+            }
+          }
+        }
+      }
+
+      function drawIceShards() {
+        for (const sh of iceShards) {
+          ctx.save();
+          ctx.translate(sh.x, sh.y);
+          ctx.rotate(sh.angle);
+          ctx.drawImage(sh.image, -sh.pivotX, -sh.pivotY, sh.width, sh.height);
+          ctx.restore();
+        }
+      }
+
+      function drawIcicle(ic) {
+        if (ic.size < 0.02) return;
+        const { ice } = ic;
+        const grown = ic.size / ICICLE_FULL;
+        // Молодая сосулька тоньше, но в длину растёт быстрее, чем в толщину
+        const sx = Math.pow(grown, 0.7);
+        ctx.save();
+        if (ic.falling) {
+          ctx.translate(ic.x, ic.y);
+          ctx.rotate(ic.angle);
+        } else {
+          ctx.translate(island.left + ic.u * island.width, island.top + 4);
+        }
+        ctx.scale(sx, grown);
+        ctx.drawImage(ice.image, -(ice.pad + ic.halfW * 1.5), -ice.pad, ice.width, ice.height);
+        ctx.restore();
       }
 
       function drawIceText() {
@@ -4142,6 +4396,7 @@
         relaxDrift();
         updateTextSnow(dt);
         updateEdgeSlides(dt);
+        updateIcicles(dt);
         updateGrains(dt, cfg.windBase + gust);
 
         // 3. Обновляем физику снежков
@@ -4420,23 +4675,9 @@
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Сосульки вдоль левого и правого свеса
-        for (let i = 0; i < icicles.length; i++) {
-          const ic = icicles[i];
-          const ix = L + ic.u * W;
-          const iy = T + 6;
-          const grad = ctx.createLinearGradient(ix, iy, ix, iy + ic.len);
-          grad.addColorStop(0, `rgba(232, 240, 246, ${ic.tint})`);
-          grad.addColorStop(0.6, `rgba(188, 206, 222, ${ic.tint * 0.72})`);
-          grad.addColorStop(1, 'rgba(155, 180, 204, 0.08)');
-          ctx.beginPath();
-          ctx.moveTo(ix - ic.halfW, iy);
-          ctx.lineTo(ix + ic.halfW, iy);
-          ctx.lineTo(ix + 0.3, iy + ic.len);
-          ctx.closePath();
-          ctx.fillStyle = grad;
-          ctx.fill();
-        }
+        // Сосульки под кромкой и уже летящие вниз
+        for (const ic of icicles) drawIcicle(ic);
+        drawIceShards();
 
         ctx.restore();
       }
@@ -4720,6 +4961,7 @@
         chunks = [];
         items = [];
         firework = null;
+        seedIcicles();
         rollKnitColors();
         setTool(null);
         closeMainMenu();
