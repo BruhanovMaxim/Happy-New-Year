@@ -83,13 +83,11 @@
       min-height: 36px;
       padding: 0 0.85rem;
       border-radius: 9999px;
-      background: rgba(38, 35, 33, 0.72);
+      background: rgba(38, 35, 33, 0.88);
       border: 1px solid rgba(255, 240, 224, 0.12);
       color: rgba(243, 237, 228, 0.88);
       font-size: 0.8rem;
       font-weight: 500;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
       cursor: pointer;
       transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.12s ease;
     }
@@ -321,7 +319,6 @@
       border: 1px solid rgba(255, 240, 224, 0.14);
       color: rgba(244, 238, 230, 0.92);
       font-size: 0.8rem;
-      backdrop-filter: blur(10px);
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       pointer-events: none;
       opacity: 0;
@@ -613,6 +610,15 @@
       let viewportH = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+      // Качество подстраивается под устройство: 0 — полное, дальше всё легче
+      const QUALITY_LEVELS = [
+        { sharp: 1, flakes: 1 },
+        { sharp: 0.75, flakes: 1 },
+        { sharp: 0.6, flakes: 0.75 },
+        { sharp: 0.5, flakes: 0.55 }
+      ];
+      const quality = { level: 0, locked: false, baseline: 0, slow: 0, frames: 0, time: 0, skip: 90 };
+
       // Геометрия парящего островка (верхняя кромка синхронна с сугробом)
       const island = {
         left: 0,
@@ -666,6 +672,7 @@
       let lastCrunchTime = 0;
       let simTime = 0;
       let lastFrameTime = 0;
+      let relaxDebt = 0;    // Сколько шагов осыпания сугроба накопилось
       let animFrameId = null;
       let toastTimer = null;
 
@@ -800,6 +807,54 @@
         } catch (err) {
           // Игнорируем ограничения автовоспроизведения
         }
+      }
+
+      // ============================================================
+      // 4а. Готовые картинки: сложные рисунки строятся один раз, а не каждый кадр
+      // ============================================================
+      const spriteCache = new Map();
+      const SPRITE_LIMIT = 90;
+
+      /**
+       * Рисует картинку из кеша, а если её нет — сначала строит через paint(c).
+       * box — границы рисунка вокруг точки (0, 0)
+       */
+      function drawSprite(c, key, box, paint) {
+        const scale = Math.max(2, dpr);
+        const fullKey = scale + '|' + key;
+        let image = spriteCache.get(fullKey);
+        if (!image) {
+          image = paintSprite(box, scale, paint);
+          if (spriteCache.size >= SPRITE_LIMIT) spriteCache.delete(spriteCache.keys().next().value);
+          spriteCache.set(fullKey, image);
+        }
+        c.drawImage(image, box.x, box.y, box.w, box.h);
+      }
+
+      function paintSprite(box, scale, paint) {
+        const image = document.createElement('canvas');
+        image.width = Math.max(1, Math.ceil(box.w * scale));
+        image.height = Math.max(1, Math.ceil(box.h * scale));
+        const c = image.getContext('2d');
+        c.scale(image.width / box.w, image.height / box.h);
+        c.translate(-box.x, -box.y);
+        paint(c);
+        return image;
+      }
+
+      /** Мягкое круглое пятно цвета rgb: растягивается под тени, ямки и блики */
+      const softSpots = {};
+      function softSpot(rgb) {
+        if (!softSpots[rgb]) {
+          softSpots[rgb] = paintSprite({ x: -32, y: -32, w: 64, h: 64 }, 1, (c) => {
+            const g = c.createRadialGradient(0, 0, 0, 0, 0, 32);
+            g.addColorStop(0, `rgba(${rgb}, 1)`);
+            g.addColorStop(1, `rgba(${rgb}, 0)`);
+            c.fillStyle = g;
+            c.fillRect(-32, -32, 64, 64);
+          });
+        }
+        return softSpots[rgb];
       }
 
       // ============================================================
@@ -941,7 +996,8 @@
 
         viewportW = window.innerWidth;
         viewportH = window.innerHeight;
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const fullDpr = Math.min(window.devicePixelRatio || 1, 2);
+        dpr = Math.max(Math.min(fullDpr, 0.8), fullDpr * QUALITY_LEVELS[quality.level].sharp);
 
         canvas.width = Math.floor(viewportW * dpr);
         canvas.height = Math.floor(viewportH * dpr);
@@ -1108,6 +1164,7 @@
           thrown: false,      // Брошен рукой — может разбить снеговика
           softLanding: false, // Оседает после потери опоры: не разбивается и несёт свои шары
           maxR: SNOWBALL_MAX_R * (0.9 + Math.random() * 0.14), // Свой предел размера
+          look: { r: 0, angle: 0, scale: 0, image: null }, // Готовая картинка, пока шар не меняется
           outline: createBallOutline(),
           // Мягкие ямки и бугорки на поверхности
           dimples: Array.from({ length: 3 + Math.floor(Math.random() * 4) }, () => ({
@@ -1280,7 +1337,7 @@
       }
 
       function syncFlakeCount() {
-        const target = WEATHER.flakeCount;
+        const target = Math.round(WEATHER.flakeCount * QUALITY_LEVELS[quality.level].flakes);
         while (flakes.length < target) {
           flakes.push(createFlake(flakes.length < 40));
         }
@@ -1344,12 +1401,14 @@
       }
 
       function drawGrains() {
+        ctx.fillStyle = '#f7f6f3';
         for (const g of grains) {
-          ctx.fillStyle = `rgba(247, 246, 243, ${g.alpha.toFixed(2)})`;
+          ctx.globalAlpha = g.alpha;
           ctx.beginPath();
           ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.globalAlpha = 1;
       }
 
       /**
@@ -1665,6 +1724,23 @@
         };
       }
 
+      /**
+       * Новая сосулька из запаса: её лёд построен заранее, пока браузер простаивал,
+       * чтобы появление не задерживало кадр
+       */
+      let spareIcicle = null;
+      function takeIcicle(u) {
+        const ic = spareIcicle || createIcicle(u, 0);
+        spareIcicle = null;
+        ic.u = u;
+        const prepare = () => {
+          if (!spareIcicle) spareIcicle = createIcicle(0, 0);
+        };
+        if (window.requestIdleCallback) requestIdleCallback(prepare, { timeout: 1500 });
+        else setTimeout(prepare, 200);
+        return ic;
+      }
+
       function seedIcicles() {
         icicles = [];
         iceShards = [];
@@ -1731,7 +1807,7 @@
               Math.random() * 30
             );
           }
-          icicles.push(createIcicle(findIcicleSpot(), 0));
+          icicles.push(takeIcicle(findIcicleSpot()));
         }
 
         for (let i = iceShards.length - 1; i >= 0; i--) {
@@ -2996,6 +3072,27 @@
         return cv;
       }
 
+      /** Лампочка со свечением: одна картинка на цвет */
+      const bulbImages = {};
+      function bulbImage(color) {
+        if (!bulbImages[color]) {
+          bulbImages[color] = paintSprite({ x: -0.048, y: -0.048, w: 0.096, h: 0.096 }, 700, (c) => {
+            const dot = (fill, alpha, x, y, rx, ry) => {
+              c.fillStyle = fill;
+              c.globalAlpha = alpha;
+              c.beginPath();
+              c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+              c.fill();
+            };
+            dot(color, 0.22, 0, 0, 0.046, 0.046);
+            dot(color, 0.36, 0, 0, 0.028, 0.028);
+            dot(color, 1, 0, 0, 0.0125, 0.0165);
+            dot('#fffaf0', 0.75, -0.003, -0.004, 0.005, 0.005);
+          });
+        }
+        return bulbImages[color];
+      }
+
       function drawGarland(c, g) {
         const pts = g.points;
         if (pts.length > 1) {
@@ -3015,24 +3112,9 @@
           const b = g.bulbs[i];
           const glow = 0.62 + 0.38 * Math.sin(simTime * 2.4 + i * 1.9);
           const y = b.y + 0.013;
-          c.fillStyle = BULB_COLORS[i % BULB_COLORS.length];
-          c.globalAlpha = 0.1 + 0.12 * glow;
-          c.beginPath();
-          c.arc(b.x, y, 0.046, 0, Math.PI * 2);
-          c.fill();
-          c.globalAlpha = 0.16 + 0.2 * glow;
-          c.beginPath();
-          c.arc(b.x, y, 0.028, 0, Math.PI * 2);
-          c.fill();
-          c.globalAlpha = 0.65 + 0.35 * glow;
-          c.beginPath();
-          c.ellipse(b.x, y, 0.0125, 0.0165, 0, 0, Math.PI * 2);
-          c.fill();
-          c.fillStyle = '#fffaf0';
-          c.globalAlpha = 0.75 * glow;
-          c.beginPath();
-          c.arc(b.x - 0.003, y - 0.004, 0.005, 0, Math.PI * 2);
-          c.fill();
+          const color = BULB_COLORS[i % BULB_COLORS.length];
+          c.globalAlpha = Math.min(1, 0.5 + 0.5 * glow);
+          c.drawImage(bulbImage(color), b.x - 0.048, y - 0.048, 0.096, 0.096);
         }
         c.globalAlpha = 1;
       }
@@ -3163,7 +3245,12 @@
         ctx.globalAlpha = alpha;
         ctx.translate(item.x, item.y);
         if (item.type === 'tree') drawTree(ctx, item, treeHeight());
-        else drawGift(ctx, item, giftScale());
+        else {
+          const s = giftScale();
+          const k = GIFT_KINDS[item.kind];
+          const box = { x: -(k.w / 2 + 8) * s, y: -(k.h + 14) * s, w: (k.w + 16) * s, h: (k.h + 18) * s };
+          drawSprite(ctx, ['gift', item.kind, item.pattern, item.colors, s].join('|'), box, (c) => drawGift(c, item, s));
+        }
 
         // Основание слегка утопает в снегу
         if (item.state === 'resting' && alpha === 1) {
@@ -3975,6 +4062,13 @@
         c.save();
         c.globalAlpha = alpha;
         c.translate(x, y);
+        const half = Math.max(size * 2.4, 4);
+        const key = ['wear', wear.kind, wear.colors, size.toFixed(2), onBall].join('|');
+        drawSprite(c, key, { x: -half, y: -half, w: half * 2, h: half * 2 }, (sc) => paintWear(sc, wear, size, onBall));
+        c.restore();
+      }
+
+      function paintWear(c, wear, size, onBall) {
         if (wear.kind === 'carrot') {
           c.scale(size, size);
           drawCarrot(c);
@@ -3993,7 +4087,6 @@
           c.scale(len, len);
           drawBranch(c, side);
         }
-        c.restore();
       }
 
       function drawWornBranches(ball) {
@@ -4672,7 +4765,12 @@
         // 2. Естественное сглаживание сугроба
         const firmFade = Math.exp(-dt / CRATER_FADE);
         for (let i = 0; i < driftFirm.length; i++) driftFirm[i] *= firmFade;
-        relaxDrift();
+        // Осыпание считается 60 раз в секунду на экране с любой частотой
+        relaxDebt = Math.min(3, relaxDebt + dt * 60);
+        while (relaxDebt >= 0.99) {
+          relaxDebt -= 1;
+          relaxDrift();
+        }
         updateTextSnow(dt);
         updateEdgeSlides(dt);
         updateIcicles(dt);
@@ -4887,6 +4985,23 @@
           ctx.restore();
         }
 
+        // Скала с корнями и почвой неподвижна относительно островка
+        const rockBox = { x: -30, y: -6, w: W + 60, h: H * 1.2 + 6 };
+        ctx.translate(L, T);
+        drawSprite(ctx, ['rock', W, H].join('|'), rockBox, (c) => paintIslandRock(c, W, H));
+        ctx.translate(-L, -T);
+
+        // Сосульки под кромкой и уже летящие вниз
+        for (const ic of icicles) drawIcicle(ic);
+        drawIceShards();
+
+        ctx.restore();
+      }
+
+      function paintIslandRock(ctx, W, H) {
+        const L = 0;
+        const T = 0;
+
         // Тонкие свисающие корни под почвой
         ctx.strokeStyle = '#382a22';
         ctx.lineCap = 'round';
@@ -4955,12 +5070,6 @@
         ctx.strokeStyle = 'rgba(205, 128, 92, 0.24)';
         ctx.lineWidth = 2;
         ctx.stroke();
-
-        // Сосульки под кромкой и уже летящие вниз
-        for (const ic of icicles) drawIcicle(ic);
-        drawIceShards();
-
-        ctx.restore();
       }
 
       function drawSnowDrift() {
@@ -5034,20 +5143,37 @@
         // Контактная тень на сугробе под лежащим/катящимся снежком
         if (!ball.support && (ball.mode === 'resting' || ball.mode === 'rolling')) {
           const surfY = island.top - getDriftHeightAtX(ball.x);
-          const shGrad = ctx.createRadialGradient(
-            ball.x, surfY + 1, ball.r * 0.1,
-            ball.x, surfY + 1, ball.r * 0.95
-          );
-          shGrad.addColorStop(0, 'rgba(62, 68, 78, 0.34)');
-          shGrad.addColorStop(1, 'rgba(62, 68, 78, 0)');
-          ctx.fillStyle = shGrad;
-          ctx.beginPath();
-          ctx.ellipse(ball.x, surfY + 1.5, ball.r * 0.92, Math.max(3, ball.r * 0.24), 0, 0, Math.PI * 2);
-          ctx.fill();
+          const halfH = Math.max(3, ball.r * 0.24) * 1.15;
+          ctx.globalAlpha = 0.42;
+          ctx.drawImage(softSpot('62, 68, 78'), ball.x - ball.r, surfY + 1.5 - halfH, ball.r * 2, halfH * 2);
+          ctx.globalAlpha = 1;
         }
 
         // Основной объём снежка с живой неровной окружностью
         ctx.translate(ball.x, ball.y);
+        const look = ball.look;
+        const scale = Math.max(2, dpr);
+        const same = look.r === ball.r && look.angle === ball.angle && look.scale === scale;
+        if (same) {
+          // Шар не катится и не растёт — берём готовую картинку
+          const half = ball.r * 1.12 + 1;
+          if (!look.image) {
+            look.image = paintSprite({ x: -half, y: -half, w: half * 2, h: half * 2 }, scale, (c) => paintSnowball(c, ball));
+          }
+          ctx.drawImage(look.image, -half, -half, half * 2, half * 2);
+        } else {
+          look.r = ball.r;
+          look.angle = ball.angle;
+          look.scale = scale;
+          look.image = null;
+          paintSnowball(ctx, ball);
+        }
+        ctx.restore();
+      }
+
+      /** Сам снежок с центром в (0, 0) */
+      function paintSnowball(ctx, ball) {
+        ctx.save();
         ctx.rotate(ball.angle);
 
         // Плавная кривая через точки неповторимого контура
@@ -5091,13 +5217,8 @@
             ctx.translate(cx + Math.cos(toLight) * shift * dir, cy + Math.sin(toLight) * shift * dir);
             ctx.rotate(dm.turn);
             ctx.scale(1, dm.squash);
-            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
-            g.addColorStop(0, `rgba(${rgb}, ${(dm.alpha * (dir < 0 ? 1.6 : 1.3)).toFixed(3)})`);
-            g.addColorStop(1, `rgba(${rgb}, 0)`);
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(0, 0, size, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = Math.min(1, dm.alpha * (dir < 0 ? 1.6 : 1.3));
+            ctx.drawImage(softSpot(rgb), -size, -size, size * 2, size * 2);
             ctx.restore();
           }
         }
@@ -5120,14 +5241,17 @@
         ctx.clearRect(0, 0, viewportW, viewportH);
 
         // 1. Задние падающие снежинки
+        ctx.fillStyle = '#f4f2ee';
         for (let i = 0; i < flakes.length; i++) {
           const f = flakes[i];
           if (f.r >= 2.2) continue;
-          ctx.fillStyle = `rgba(244, 242, 238, ${f.alpha.toFixed(2)})`;
+          ctx.globalAlpha = f.alpha;
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
           ctx.fill();
         }
+
+        ctx.globalAlpha = 1;
 
         // Фейерверк в небе позади островка
         drawFirework();
@@ -5180,33 +5304,77 @@
         drawGrains();
 
         // 6. Облака снежной пыли
+        ctx.fillStyle = '#f5f5f2';
         for (let i = 0; i < puffs.length; i++) {
           const p = puffs[i];
           const ratio = p.life / p.maxLife;
           const alpha = Math.max(0, (1 - ratio) * 0.85);
-          ctx.fillStyle = `rgba(245, 245, 242, ${alpha.toFixed(2)})`;
+          ctx.globalAlpha = alpha;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r * (0.75 + ratio * 0.45), 0, Math.PI * 2);
           ctx.fill();
         }
 
         // 7. Крупные передние снежинки (эффект параллакса)
+        ctx.fillStyle = '#faf9f6';
         for (let i = 0; i < flakes.length; i++) {
           const f = flakes[i];
           if (f.r < 2.2) continue;
-          ctx.fillStyle = `rgba(250, 249, 246, ${(f.alpha * 0.92).toFixed(2)})`;
+          ctx.globalAlpha = f.alpha * 0.92;
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.globalAlpha = 1;
       }
 
       // ============================================================
       // 12. Главный цикл анимации
       // ============================================================
+      /**
+       * Следит за частотой кадров. Если устройство не держит 60 FPS, снижает чёткость
+       * холста и число снежинок; если это не помогает (например, экран на 50 Гц или режим
+       * экономии), возвращает полное качество и больше его не трогает
+       */
+      function watchFrameRate(delta) {
+        if (quality.locked) return;
+        if (delta > 250 || document.hidden) {
+          // Вкладка была скрыта или браузер замер — это не нагрузка от сцены
+          quality.frames = quality.time = quality.slow = 0;
+          quality.skip = 60;
+          return;
+        }
+        if (quality.skip > 0) {
+          quality.skip--;
+          return;
+        }
+        quality.frames++;
+        quality.time += delta;
+        if (quality.frames < 60) return;
+
+        const average = quality.time / quality.frames;
+        quality.frames = quality.time = 0;
+        quality.slow = average > 17.5 ? quality.slow + 1 : 0;
+        if (quality.slow < 2) return;
+
+        quality.slow = 0;
+        if (quality.level === 0) quality.baseline = average;
+        if (quality.level < QUALITY_LEVELS.length - 1) {
+          quality.level++;
+        } else {
+          quality.locked = true;
+          if (average < quality.baseline * 0.93) return;
+          quality.level = 0;
+        }
+        quality.skip = 30;
+        updateLayout(true);
+        syncFlakeCount();
+      }
+
       function animate(now) {
         try {
           if (!lastFrameTime) lastFrameTime = now;
+          watchFrameRate(now - lastFrameTime);
           const dt = Math.min(0.04, Math.max(0.001, (now - lastFrameTime) / 1000));
           lastFrameTime = now;
 
