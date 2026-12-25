@@ -566,6 +566,8 @@
       const MAX_DRIFT_HEIGHT = 46;      // Максимальная толщина сугроба
       const MAX_SLOPE_DIFF = 0.78;      // Угол естественного откоса для сглаживания
       const CRATER_FIRMNESS = 2.4;      // Насколько круче держатся стенки вмятины от снежка
+      const VALLEY_BEND = 0.2;          // Предельный излом дна вмятины: меньше — шире и круглее чаша
+      const CREST_BEND = 0.3;           // Предельный излом гребня сугроба
       const CRATER_FADE = 14;           // За сколько секунд стенки вмятины теряют прочность (с)
       const GRAVITY = 880;              // Ускорение свободного падения (пикс/с²)
       const SNOW_ACCUM_FACTOR = 1.2;    // Ускорение накопления снега на +20%
@@ -1351,10 +1353,33 @@
         for (let i = Math.max(1, center - reach); i <= Math.min(n - 2, center + reach); i++) {
           const t = (Math.abs(i - center) - bowl) / rim;
           if (t <= 0 || t >= 1) continue;
-          driftBins[i] = Math.min(MAX_DRIFT_HEIGHT, driftBins[i] + lift * Math.sin(t * Math.PI) ** 2);
+          // Чем ближе к пределу, тем меньше прибавка: иначе валик срезается ровной полкой
+          const add = lift * Math.sin(t * Math.PI) ** 2;
+          const room = Math.max(0, MAX_DRIFT_HEIGHT - driftBins[i]);
+          if (add > 0) driftBins[i] += (add * room) / (add + room);
         }
+        for (let k = 0; k < 25; k++) roundDrift(center - reach * 2, center + reach * 2);
         reshapeDriftCap(center - reach, center + reach);
         return bowl * BIN_SPACING;
+      }
+
+      /**
+       * Скругляет острые изломы: снег с краёв впадины ссыпается на её дно, а гребень
+       * оплывает в стороны. Пологие волны не трогает, общее количество снега сохраняет
+       */
+      function roundDrift(from, to) {
+        const last = Math.min(driftBins.length - 4, to);
+        for (let i = Math.max(3, from); i <= last; i++) {
+          const bend = driftBins[i - 1] + driftBins[i + 1] - 2 * driftBins[i];
+          let move = 0;
+          if (bend > VALLEY_BEND) move = (bend - VALLEY_BEND) * 0.16;
+          else if (bend < -CREST_BEND) move = (bend + CREST_BEND) * 0.16;
+          if (!move) continue;
+          move = Math.min(move, driftBins[i - 1], driftBins[i + 1]);
+          driftBins[i] += move * 2;
+          driftBins[i - 1] -= move;
+          driftBins[i + 1] -= move;
+        }
       }
 
       /**
@@ -1382,6 +1407,8 @@
             driftBins[i - 1] += transfer;
           }
         }
+
+        roundDrift(0, n);
 
         // Лёгкая фиксация спуска по самым краям
         driftBins[0] = Math.min(driftBins[0], driftBins[1] * 0.55);
