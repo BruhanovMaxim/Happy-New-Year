@@ -1,0 +1,4154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>С Новым 2027 годом! — Интерактивный снежный островок</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Шрифт Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* Базовые сбросы и тёмная праздничная палитра */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #161514;
+      color: #f3ede4;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Тонкая радиальная подсветка фона для глубины */
+    .night-bg {
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 68% 52% at 50% 42%, rgba(56, 48, 44, 0.34) 0%, rgba(22, 21, 20, 0) 72%),
+        radial-gradient(ellipse 50% 35% at 50% 80%, rgba(16, 15, 14, 0.8) 0%, rgba(14, 13, 12, 1) 100%),
+        #161514;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Полноэкранный интерактивный холст */
+    #snowCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 2;
+      touch-action: none;
+      cursor: default;
+    }
+
+    /* Праздничный заголовок с прозрачностью 50% */
+    .greeting-title {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      color: #f4eee6;
+      opacity: 0.5;
+      text-shadow: 0 4px 28px rgba(255, 238, 216, 0.16);
+      white-space: nowrap;
+    }
+
+    /* Стилизованные полупрозрачные кнопки верхней панели */
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.42rem;
+      min-height: 36px;
+      padding: 0 0.85rem;
+      border-radius: 9999px;
+      background: rgba(38, 35, 33, 0.72);
+      border: 1px solid rgba(255, 240, 224, 0.12);
+      color: rgba(243, 237, 228, 0.88);
+      font-size: 0.8rem;
+      font-weight: 500;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.12s ease;
+    }
+
+    .hud-btn:hover {
+      background: rgba(52, 47, 44, 0.9);
+      border-color: rgba(255, 240, 224, 0.24);
+      color: #ffffff;
+    }
+
+    .hud-btn:active {
+      transform: scale(0.96);
+    }
+
+    .hud-btn.accent {
+      background: rgba(168, 86, 56, 0.26);
+      border-color: rgba(217, 121, 86, 0.48);
+      color: #f8cbb8;
+    }
+
+    .hud-btn.accent:hover {
+      background: rgba(190, 96, 62, 0.36);
+      border-color: rgba(226, 134, 98, 0.68);
+      color: #ffe2d5;
+    }
+
+    .hud-btn.icon-only {
+      width: 36px;
+      padding: 0;
+    }
+
+    /* Выпадающие панели: предметы и общее меню */
+    .hud-panel {
+      position: absolute;
+      top: calc(100% - 6px);
+      right: 16px;
+      width: 264px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 80px);
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: 16px;
+      background: rgba(34, 31, 29, 0.95);
+      border: 1px solid rgba(255, 240, 224, 0.14);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+      font-size: 0.8rem;
+    }
+
+    #mainMenu {
+      width: 248px;
+      padding: 6px;
+    }
+
+    .menu-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 42px;
+      padding: 0 10px;
+      border-radius: 10px;
+      color: rgba(243, 237, 228, 0.92);
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.2s ease;
+    }
+
+    .menu-row:hover {
+      background: rgba(255, 240, 224, 0.1);
+    }
+
+    .menu-row svg {
+      flex: none;
+    }
+
+    .menu-state {
+      margin-left: auto;
+      color: rgba(243, 237, 228, 0.6);
+    }
+
+    .hud-panel[hidden],
+    #coalErase[hidden],
+    #garlandClear[hidden] {
+      display: none;
+    }
+
+    .items-grid {
+      display: grid;
+      gap: 6px;
+    }
+
+    .items-heading {
+      margin: 12px 4px 6px;
+      color: rgba(243, 237, 228, 0.62);
+    }
+
+    .item-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 8px 4px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: rgba(255, 240, 224, 0.05);
+      color: rgba(243, 237, 228, 0.9);
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    /* Предмет можно тащить прямо из панели на островок */
+    .item-tile.can-drag {
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .item-tile.is-picked {
+      border-color: rgba(226, 134, 98, 0.75);
+      background: rgba(190, 96, 62, 0.24);
+    }
+
+    #itemsMenu {
+      transition: opacity 0.15s ease;
+    }
+
+    #itemsMenu.is-dragging {
+      opacity: 0.12;
+    }
+
+    .item-tile canvas {
+      width: 64px;
+      height: 58px;
+    }
+
+    #coalErase {
+      grid-column: 1 / -1;
+      min-height: 34px;
+    }
+
+    .items-wear .item-tile {
+      font-size: 0.72rem;
+      line-height: 1.2;
+    }
+
+    .item-tile:hover {
+      background: rgba(255, 240, 224, 0.11);
+      border-color: rgba(255, 240, 224, 0.2);
+    }
+
+    .item-tile.is-off {
+      opacity: 0.45;
+    }
+
+    .item-tile:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      background: rgba(255, 240, 224, 0.05);
+      border-color: transparent;
+    }
+
+    /* Секретная кнопка фейерверка */
+    #btnFirework[hidden] {
+      display: none;
+    }
+
+    #btnFirework {
+      animation: secretAppear 0.45s ease-out;
+    }
+
+    #btnFirework:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    @keyframes secretAppear {
+      from { opacity: 0; transform: scale(0.7); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    #garlandClear {
+      width: 100%;
+      margin-top: 6px;
+      min-height: 34px;
+    }
+
+    .item-tile:focus-visible,
+    .menu-row:focus-visible,
+    .hud-btn:focus-visible {
+      outline: 2px solid #e28662;
+      outline-offset: 2px;
+    }
+
+    #greetingWrapper {
+      transition: top 0.5s ease;
+    }
+
+    @media (max-width: 480px) {
+      #btnItems:not(.keep-label) {
+        width: 36px;
+        padding: 0;
+      }
+
+      #btnItems:not(.keep-label) span {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #greetingWrapper {
+        transition: none;
+      }
+
+      #btnFirework {
+        animation: none;
+      }
+    }
+
+    /* Всплывающее уведомление без alert() */
+    #toast {
+      position: fixed;
+      top: 64px;
+      right: 16px;
+      z-index: 30;
+      padding: 0.5rem 0.95rem;
+      border-radius: 12px;
+      background: rgba(34, 31, 29, 0.92);
+      border: 1px solid rgba(255, 240, 224, 0.14);
+      color: rgba(244, 238, 230, 0.92);
+      font-size: 0.8rem;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    /* Не закрывать открытую панель предметов */
+    #toast.beside-panel {
+      right: 292px;
+    }
+
+    #toast.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <!-- Тёмный атмосферный фон -->
+  <div class="night-bg"></div>
+
+  <!-- Полноэкранный холст: парящий островок, снег, сугроб, снежки и осколки -->
+  <canvas id="snowCanvas" aria-label="Интерактивный парящий островок со снегом"></canvas>
+
+  <!-- Заголовок над парящим островком (не перехватывает клики) -->
+  <div
+    id="greetingWrapper"
+    class="fixed left-0 right-0 flex justify-center px-4 pointer-events-none select-none z-[1]"
+    style="top: 24%;"
+  >
+    <h1
+      id="greetingText"
+      class="greeting-title text-center"
+      style="font-size: clamp(1.7rem, 4.4vw, 3.05rem);"
+    >
+      С Новым 2027 годом!
+    </h1>
+  </div>
+
+  <!-- Верхняя панель управления -->
+  <header class="fixed top-0 right-0 z-20 flex flex-wrap items-center justify-end gap-2 p-3 sm:p-4">
+    <!-- Секрет: появляется, когда островок полностью украшен -->
+    <button
+      id="btnFirework"
+      type="button"
+      class="hud-btn accent"
+      title="Запустить фейерверк"
+      hidden
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.5 3.5M15.5 15.5 19 19M19 5l-3.5 3.5M8.5 15.5 5 19" />
+      </svg>
+      <span>Фейерверк</span>
+    </button>
+
+    <!-- Переключение режима снегопада -->
+    <button
+      id="btnMode"
+      type="button"
+      class="hud-btn accent"
+      title="Переключить интенсивность снегопада"
+      aria-label="Режим снегопада"
+    >
+      <svg id="iconMode" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07" />
+      </svg>
+      <span id="labelMode">Снегопад</span>
+    </button>
+
+    <!-- Кнопка подсыпания свежего снега -->
+    <button
+      id="btnAddSnow"
+      type="button"
+      class="hud-btn"
+      title="Подсыпать снега на островок"
+      aria-label="Добавить снег"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      <span>Снег</span>
+    </button>
+
+    <!-- Список предметов: ёлка, гирлянда, подарки -->
+    <button
+      id="btnItems"
+      type="button"
+      class="hud-btn"
+      title="Украсить островок"
+      aria-label="Предметы"
+      aria-expanded="false"
+      aria-controls="itemsMenu"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 11h16v10H4zM2.5 7h19v4h-19zM12 7v14M12 7S10.5 2.5 8 3.2C5.6 4 7 7 12 7zM12 7s1.5-4.5 4-3.8C18.4 4 17 7 12 7z" />
+      </svg>
+      <span id="labelItems">Предметы</span>
+    </button>
+
+    <!-- Общее меню: звук, обновление, Telegram -->
+    <button
+      id="btnMenu"
+      type="button"
+      class="hud-btn icon-only"
+      title="Меню"
+      aria-label="Меню"
+      aria-expanded="false"
+      aria-controls="mainMenu"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </svg>
+    </button>
+
+    <div id="mainMenu" class="hud-panel" hidden>
+      <button id="btnSound" type="button" class="menu-row" aria-pressed="true">
+        <svg id="iconSoundOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+      </svg>
+        <svg id="iconSoundOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+        <line x1="23" y1="9" x2="17" y2="15" />
+        <line x1="17" y1="9" x2="23" y2="15" />
+      </svg>
+        <span>Звук</span>
+        <span id="labelSound" class="menu-state">Включён</span>
+      </button>
+      <button id="btnReset" type="button" class="menu-row">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+        <span>Обновить островок</span>
+      </button>
+      <a id="linkTelegram" class="menu-row" href="https://t.me/lifemax" target="_blank" rel="noopener noreferrer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21.5 3.5 2.5 11l6.5 2.5L18 7l-6.5 8 6.5 5z" />
+          <path d="M9 13.5V20l3-3.5" />
+        </svg>
+        <span>Мой Telegram</span>
+        <span class="menu-state">@lifemax</span>
+      </a>
+    </div>
+
+    <div id="itemsMenu" class="hud-panel" hidden>
+      <p class="items-heading" style="margin-top: 2px;">Перетащите предмет на островок</p>
+      <div class="items-grid" style="grid-template-columns: 1fr 1fr;">
+        <button id="pickTree" type="button" class="item-tile">
+          <canvas id="treePreview"></canvas>
+          <span id="labelTree">Ёлка</span>
+        </button>
+        <button id="pickGarland" type="button" class="item-tile">
+          <canvas id="garlandPreview"></canvas>
+          <span>Гирлянда</span>
+        </button>
+      </div>
+      <button id="garlandClear" type="button" class="item-tile" hidden>Снять гирлянду</button>
+      <p class="items-heading">Для снеговика</p>
+      <div class="items-grid items-wear" style="grid-template-columns: repeat(3, 1fr);">
+        <button id="pickHat" type="button" class="item-tile">
+          <canvas id="hatPreview"></canvas>
+          <span>Шапка</span>
+        </button>
+        <button id="pickScarf" type="button" class="item-tile">
+          <canvas id="scarfPreview"></canvas>
+          <span>Шарф</span>
+        </button>
+        <button id="pickCoal" type="button" class="item-tile">
+          <canvas id="coalPreview"></canvas>
+          <span>Уголёк</span>
+        </button>
+        <button id="pickBranchL" type="button" class="item-tile">
+          <canvas id="branchLPreview"></canvas>
+          <span>Левая ветка</span>
+        </button>
+        <button id="pickBranchR" type="button" class="item-tile">
+          <canvas id="branchRPreview"></canvas>
+          <span>Правая ветка</span>
+        </button>
+        <button id="pickCarrot" type="button" class="item-tile">
+          <canvas id="carrotPreview"></canvas>
+          <span>Морковка</span>
+        </button>
+        <button id="coalErase" type="button" class="item-tile" hidden>Стереть уголёк</button>
+      </div>
+      <p class="items-heading">Подарки</p>
+      <div id="giftGrid" class="items-grid" style="grid-template-columns: repeat(3, 1fr);"></div>
+    </div>
+  </header>
+
+  <!-- Всплывающее сообщение -->
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Ненавязчивая подсказка внизу экрана -->
+  <footer class="fixed bottom-0 left-0 right-0 z-10 flex justify-center px-4 pb-3 sm:pb-4 pointer-events-none select-none">
+    <p class="text-center text-xs tracking-tight" style="color: rgba(240, 234, 224, 0.36);">
+      Проведите по сугробу, чтобы скатать снежок &bull; Приставьте шар к шару сверху или сбоку &mdash; будет снеговик &bull; Бросьте снежок с разгона, чтобы разбить &bull; Кликните или докатите до края, чтобы смахнуть
+    </p>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. Получение DOM-элементов
+      // ============================================================
+      const canvas = document.getElementById('snowCanvas');
+      const ctx = canvas.getContext('2d');
+      const greetingWrapper = document.getElementById('greetingWrapper');
+      const btnMode = document.getElementById('btnMode');
+      const labelMode = document.getElementById('labelMode');
+      const btnAddSnow = document.getElementById('btnAddSnow');
+      const btnSound = document.getElementById('btnSound');
+      const iconSoundOn = document.getElementById('iconSoundOn');
+      const iconSoundOff = document.getElementById('iconSoundOff');
+      const btnReset = document.getElementById('btnReset');
+      const toastEl = document.getElementById('toast');
+      const pickHat = document.getElementById('pickHat');
+      const hatPreview = document.getElementById('hatPreview');
+      const pickScarf = document.getElementById('pickScarf');
+      const scarfPreview = document.getElementById('scarfPreview');
+      const pickCoal = document.getElementById('pickCoal');
+      const coalPreview = document.getElementById('coalPreview');
+      const pickBranchL = document.getElementById('pickBranchL');
+      const branchLPreview = document.getElementById('branchLPreview');
+      const pickBranchR = document.getElementById('pickBranchR');
+      const branchRPreview = document.getElementById('branchRPreview');
+      const pickCarrot = document.getElementById('pickCarrot');
+      const carrotPreview = document.getElementById('carrotPreview');
+      const coalErase = document.getElementById('coalErase');
+      const btnMenu = document.getElementById('btnMenu');
+      const mainMenu = document.getElementById('mainMenu');
+      const labelSound = document.getElementById('labelSound');
+      const btnFirework = document.getElementById('btnFirework');
+      const labelTree = document.getElementById('labelTree');
+      const btnItems = document.getElementById('btnItems');
+      const labelItems = document.getElementById('labelItems');
+      const itemsMenu = document.getElementById('itemsMenu');
+      const pickTree = document.getElementById('pickTree');
+      const pickGarland = document.getElementById('pickGarland');
+      const garlandClear = document.getElementById('garlandClear');
+      const treePreview = document.getElementById('treePreview');
+      const garlandPreview = document.getElementById('garlandPreview');
+      const giftGrid = document.getElementById('giftGrid');
+
+      // ============================================================
+      // 2. Константы физики и внешнего вида
+      // ============================================================
+      const BIN_SPACING = 3;            // Шаг сетки одномерного сугроба (в CSS-пикселях)
+      const DRIFT_OVERHANG = 10;        // Мягкий свес снега по краям островка
+      const MAX_DRIFT_HEIGHT = 46;      // Максимальная толщина сугроба
+      const MAX_SLOPE_DIFF = 0.78;      // Угол естественного откоса для сглаживания
+      const GRAVITY = 880;              // Ускорение свободного падения (пикс/с²)
+      const SNOW_ACCUM_FACTOR = 1.2;    // Ускорение накопления снега на +20%
+      const SNOWBALL_MIN_R = 5.5;       // Минимальный радиус нового снежка
+      const SNOWBALL_MAX_R = 36;        // Максимальный радиус снежка
+      const TOSS_MAX_SPEED = 720;       // Предел скорости подброса вверх (чем больше, тем дольше полёт)
+      const STACK_PRESS = 0.88;         // Насколько поставленные друг на друга шары вдавлены (1 = касание)
+      const STACK_MAX_SPEED = 430;      // Быстрее этой скорости шар не прилипает, а разбивается
+      const LIMB_SAFE_SPEED = 900;      // До этой скорости шар у места крепления не разбивается о сугроб
+      const STACK_TOP_ZONE = 0.6;       // Ближе этого угла к вертикали шар встаёт ровно на макушку (рад)
+      const THROW_MAX_SPEED = 760;      // Предел горизонтальной скорости броска
+      const BREAK_SPEED = 240;          // С этой скорости брошенный шар разбивает часть снеговика
+      const AIR_HIT_MIN_SPEED = 110;    // Минимальная скорость сближения для столкновения в воздухе
+      const AIR_HIT_FORGIVENESS = 1.12; // Небольшой запас радиуса, чтобы было легче попасть
+
+      // Параметры режимов снегопада
+      const WEATHER_ORDER = ['normal', 'blizzard', 'calm'];
+      const WEATHER_CONFIG = {
+        normal: {
+          label: 'Снегопад',
+          flakeCount: 115,
+          windBase: 8,
+          windGust: 14,
+          speedMin: 34,
+          speedMax: 84,
+          deposit: 1.85,
+          accent: true
+        },
+        blizzard: {
+          label: 'Метель',
+          flakeCount: 240,
+          windBase: 62,
+          windGust: 48,
+          speedMin: 72,
+          speedMax: 158,
+          deposit: 2.85,
+          accent: true
+        },
+        calm: {
+          label: 'Тихо',
+          flakeCount: 38,
+          windBase: 2,
+          windGust: 6,
+          speedMin: 20,
+          speedMax: 48,
+          deposit: 0.95,
+          accent: false
+        }
+      };
+
+      // ============================================================
+      // 3. Состояние сцены
+      // ============================================================
+      let viewportW = window.innerWidth;
+      let viewportH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Геометрия парящего островка (верхняя кромка синхронна с сугробом)
+      const island = {
+        left: 0,
+        right: 0,
+        width: 0,
+        baseTop: 0,
+        top: 0,
+        height: 0
+      };
+
+      // Предгенерированные геометрические детали островка (в долях 0..1)
+      let soilLipPoints = [];
+      let islandFacets = [];
+      let ridgeHighlights = [];
+      let islandRoots = [];
+      let icicles = [];
+      let floatingShards = [];
+      let snowSparkles = [];
+
+      // Одномерный массив высот сугроба
+      let driftBins = [];
+
+      // Активные сущности
+      let flakes = [];      // Падающие снежинки
+      let snowballs = [];   // Слепленные, катящиеся, удерживаемые и падающие снежки
+      let items = [];       // Ёлка и подарки на островке
+      let tool = null;      // Выбранный в меню предмет или рисование гирлянды
+      let hover = null;     // Положение указателя для примерки предмета
+      let firework = null;  // Идущий фейерверк: { time, nextLaunch, rockets, sparks }
+      let puffs = [];       // Снежная пыль
+      let chunks = [];      // Осколки разбившихся снежков
+
+      // Текущий режим и таймеры
+      let weatherMode = 'normal';
+      let soundEnabled = true;
+      let audioCtx = null;
+      let noiseBuffer = null;
+      let lastCrunchTime = 0;
+      let simTime = 0;
+      let lastFrameTime = 0;
+      let animFrameId = null;
+      let toastTimer = null;
+
+      // Состояние указателя (мышь / касание)
+      const pointer = {
+        active: false,
+        id: null,
+        x: 0,
+        y: 0,
+        prevX: 0,
+        prevY: 0,
+        vx: 0,
+        vy: 0,
+        startX: 0,
+        startY: 0,
+        startTime: 0,
+        lastMoveTime: 0,
+        movedDist: 0,
+        targetBall: null,
+        startedOnExisting: false,
+        item: null,   // Перетаскиваемый предмет
+        grabDx: 0,
+        grabDy: 0,
+        stroke: null  // Рисуемая гирлянда
+      };
+
+      // ============================================================
+      // 4. Утилиты: уведомления и процедурный звук (Web Audio API)
+      // ============================================================
+      function showToast(text) {
+        if (!toastEl) return;
+        toastEl.textContent = text;
+        toastEl.classList.toggle('beside-panel', !itemsMenu.hidden && isPanelDocked());
+        toastEl.classList.add('visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('visible');
+        }, 2100);
+      }
+
+      /**
+       * Ленивая инициализация Web Audio API без внешних файлов
+       */
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return null;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          if (!noiseBuffer && audioCtx) {
+            const length = Math.floor(audioCtx.sampleRate * 0.5);
+            noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < length; i++) {
+              data[i] = Math.random() * 2 - 1;
+            }
+          }
+          return audioCtx;
+        } catch (err) {
+          return null;
+        }
+      }
+
+      /**
+       * Мягкий хруст снега при скатывании и ударе
+       */
+      function playSnowCrunch(intensity = 0.5) {
+        if (!soundEnabled) return;
+        const nowMs = performance.now();
+        if (nowMs - lastCrunchTime < 75 && intensity < 0.8) return;
+        lastCrunchTime = nowMs;
+
+        const ctxAudio = ensureAudio();
+        if (!ctxAudio || !noiseBuffer) return;
+        try {
+          const t = ctxAudio.currentTime;
+          const src = ctxAudio.createBufferSource();
+          src.buffer = noiseBuffer;
+          const offset = Math.random() * 0.25;
+
+          const filter = ctxAudio.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1100 + Math.random() * 650, t);
+          filter.Q.setValueAtTime(1.2, t);
+
+          const gain = ctxAudio.createGain();
+          const vol = Math.min(0.11, 0.025 + intensity * 0.075);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(vol, t + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09 + intensity * 0.07);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctxAudio.destination);
+          src.start(t, offset, 0.19);
+        } catch (err) {
+          // Игнорируем ограничения автовоспроизведения
+        }
+      }
+
+      /**
+       * Глухой «пух» при разбивании или смахивании снежка
+       */
+      function playSnowPuff(volume = 0.08) {
+        if (!soundEnabled) return;
+        const ctxAudio = ensureAudio();
+        if (!ctxAudio || !noiseBuffer) return;
+        try {
+          const t = ctxAudio.currentTime;
+          const src = ctxAudio.createBufferSource();
+          src.buffer = noiseBuffer;
+
+          const filter = ctxAudio.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(680 + Math.random() * 260, t);
+          filter.frequency.exponentialRampToValueAtTime(180, t + 0.18);
+
+          const gain = ctxAudio.createGain();
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(Math.min(0.14, volume), t + 0.016);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctxAudio.destination);
+          src.start(t, Math.random() * 0.2, 0.22);
+        } catch (err) {
+          // Игнорируем ограничения автовоспроизведения
+        }
+      }
+
+      // ============================================================
+      // 5. Генерация геометрии парящего островка
+      // ============================================================
+      function buildIslandGeometry() {
+        // Волнистая нижняя кромка тёмной почвы под снегом
+        soilLipPoints = [];
+        const steps = 18;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const wave = Math.sin(t * Math.PI * 5.2 + 0.7) * 0.014 + Math.cos(t * Math.PI * 9.0) * 0.007;
+          const edgeDip = Math.pow(Math.abs(t - 0.5) * 2, 3) * 0.018;
+          soilLipPoints.push({
+            u: t,
+            v: 0.095 + wave + edgeDip
+          });
+        }
+
+        // Узловая сетка вершин гранёной скалы (нормализована по ширине 0..1 и высоте 0..1)
+        const P = {
+          l0: [0.00, 0.06], l1: [0.14, 0.08], l2: [0.31, 0.09], l3: [0.50, 0.09],
+          l4: [0.69, 0.09], l5: [0.85, 0.08], l6: [1.00, 0.06],
+
+          a0: [0.04, 0.24], a1: [0.17, 0.31], a2: [0.34, 0.28], a3: [0.49, 0.33],
+          a4: [0.67, 0.26], a5: [0.82, 0.30], a6: [0.96, 0.22],
+
+          b0: [0.14, 0.49], b1: [0.27, 0.56], b2: [0.43, 0.53], b3: [0.59, 0.58],
+          b4: [0.75, 0.49], b5: [0.87, 0.43],
+
+          c0: [0.28, 0.74], c1: [0.44, 0.78], c2: [0.58, 0.74], c3: [0.70, 0.67],
+
+          d0: [0.40, 0.90], d1: [0.51, 0.99], d2: [0.60, 0.87]
+        };
+
+        // Треугольные грани с выразительным низкополигональным освещением (свет сверху слева)
+        const defs = [
+          // Верхний ярус скалы
+          [['l0', 'l1', 'a0'], '#3e322b'],
+          [['l1', 'a1', 'a0'], '#332923'],
+          [['l1', 'l2', 'a1'], '#493930'],
+          [['l2', 'a2', 'a1'], '#382d27'],
+          [['l2', 'l3', 'a2'], '#43352c'],
+          [['l3', 'a3', 'a2'], '#2e2520'],
+          [['l3', 'l4', 'a3'], '#342b26'],
+          [['l4', 'a4', 'a3'], '#26211f'],
+          [['l4', 'l5', 'a4'], '#2e2724'],
+          [['l5', 'a5', 'a4'], '#211d1c'],
+          [['l5', 'l6', 'a5'], '#272220'],
+          [['l6', 'a6', 'a5'], '#1c1918'],
+
+          // Средний ярус
+          [['a0', 'a1', 'b0'], '#352b26'],
+          [['a1', 'b1', 'b0'], '#2a221f'],
+          [['a1', 'a2', 'b1'], '#3f322a'],
+          [['a2', 'b2', 'b1'], '#2c2521'],
+          [['a2', 'a3', 'b2'], '#362d28'],
+          [['a3', 'b3', 'b2'], '#231f1d'],
+          [['a3', 'a4', 'b3'], '#2d2622'],
+          [['a4', 'b4', 'b3'], '#1e1b1a'],
+          [['a4', 'a5', 'b4'], '#25201e'],
+          [['a5', 'b5', 'b4'], '#191716'],
+          [['a5', 'a6', 'b5'], '#201c1b'],
+
+          // Нижний сужающийся ярус
+          [['b0', 'b1', 'c0'], '#28221f'],
+          [['b1', 'b2', 'c0'], '#302722'],
+          [['b2', 'c1', 'c0'], '#241f1d'],
+          [['b2', 'b3', 'c1'], '#2b2420'],
+          [['b3', 'c2', 'c1'], '#1b1817'],
+          [['b3', 'b4', 'c2'], '#221e1c'],
+          [['b4', 'c3', 'c2'], '#171515'],
+          [['b4', 'b5', 'c3'], '#1e1a19'],
+
+          // Острое основание островка
+          [['c0', 'c1', 'd0'], '#241f1c'],
+          [['c1', 'd1', 'd0'], '#1d1917'],
+          [['c1', 'c2', 'd1'], '#211c1a'],
+          [['c2', 'd2', 'd1'], '#151313'],
+          [['c2', 'c3', 'd2'], '#191616']
+        ];
+
+        islandFacets = defs.map(([keys, color]) => ({
+          pts: keys.map((k) => ({ u: P[k][0], v: P[k][1] })),
+          color
+        }));
+
+        // Тонкие световые грани (рёбра) для объёма
+        ridgeHighlights = [
+          [P.a0, P.a1, P.a2],
+          [P.a2, P.b2, P.c1],
+          [P.a3, P.b3, P.d1],
+          [P.b0, P.c0, P.d0]
+        ];
+
+        // Тонкие корни, свисающие из-под почвенной шапки
+        islandRoots = [
+          { u: 0.08, len: 0.24, bend: -0.025, w: 1.8 },
+          { u: 0.12, len: 0.15, bend: 0.018, w: 1.2 },
+          { u: 0.24, len: 0.19, bend: 0.014, w: 1.4 },
+          { u: 0.72, len: 0.21, bend: -0.016, w: 1.4 },
+          { u: 0.87, len: 0.16, bend: 0.02, w: 1.3 },
+          { u: 0.92, len: 0.26, bend: 0.028, w: 1.8 }
+        ];
+
+        // Кристальные сосульки под кромкой снежной шапки
+        icicles = [];
+        const icicleSpots = [0.03, 0.06, 0.11, 0.19, 0.28, 0.37, 0.44, 0.56, 0.64, 0.74, 0.81, 0.89, 0.94, 0.97];
+        for (let i = 0; i < icicleSpots.length; i++) {
+          const seed = Math.sin(i * 12.9898) * 43758.5453;
+          const rnd = seed - Math.floor(seed);
+          icicles.push({
+            u: icicleSpots[i],
+            len: 10 + rnd * 26,
+            halfW: 2.2 + rnd * 2.5,
+            tint: 0.65 + rnd * 0.25
+          });
+        }
+
+        // Небольшие левитирующие осколки камня вокруг и под островком
+        floatingShards = [
+          { u: 0.05, v: 0.56, size: 11, phase: 0.3, speed: 1.15, amp: 6.5, angle: 0.4, color: '#2b2420' },
+          { u: 0.16, v: 0.80, size: 8,  phase: 1.7, speed: 1.45, amp: 5.5, angle: -0.6, color: '#342a24' },
+          { u: 0.27, v: 0.96, size: 13, phase: 2.5, speed: 0.95, amp: 8.0, angle: 0.9, color: '#25201e' },
+          { u: 0.44, v: 1.12, size: 6.5, phase: 0.9, speed: 1.65, amp: 5.0, angle: 1.4, color: '#221e1d' },
+          { u: 0.68, v: 1.03, size: 10.5, phase: 3.8, speed: 1.1, amp: 7.0, angle: -0.4, color: '#292320' },
+          { u: 0.83, v: 0.78, size: 9,  phase: 4.9, speed: 1.35, amp: 6.0, angle: 0.7, color: '#211d1c' },
+          { u: 0.94, v: 0.51, size: 12, phase: 5.4, speed: 1.05, amp: 7.5, angle: -0.9, color: '#2c2521' }
+        ];
+
+        // Искорки на сугробе
+        snowSparkles = [];
+        for (let i = 0; i < 24; i++) {
+          snowSparkles.push({
+            u: 0.03 + Math.random() * 0.94,
+            offsetFrac: 0.18 + Math.random() * 0.65,
+            phase: Math.random() * Math.PI * 2,
+            size: 0.9 + Math.random() * 1.1
+          });
+        }
+      }
+
+      // ============================================================
+      // 6. Размеры экрана и пересчёт сетки сугроба
+      // ============================================================
+      function updateLayout(preserveState = true) {
+        const prevLeft = island.left;
+        const prevWidth = island.width;
+        const prevBins = driftBins.slice();
+
+        viewportW = window.innerWidth;
+        viewportH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.floor(viewportW * dpr);
+        canvas.height = Math.floor(viewportH * dpr);
+        canvas.style.width = viewportW + 'px';
+        canvas.style.height = viewportH + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Адаптивные размеры парящего островка
+        const maxW = 700;
+        const minW = 260;
+        const targetW = viewportW < 640 ? viewportW * 0.88 : Math.min(maxW, viewportW * 0.74);
+        island.width = Math.max(minW, Math.min(viewportW - 24, targetW));
+        island.left = (viewportW - island.width) * 0.5;
+        island.right = island.left + island.width;
+        island.height = Math.max(138, Math.min(248, island.width * 0.36));
+
+        // Позиционируем островок чуть ниже центра, оставляя место небу и надписи
+        const safeTop = Math.max(200, viewportH * 0.49);
+        const maxTop = viewportH - island.height - 62;
+        island.baseTop = Math.max(175, Math.min(safeTop, maxTop));
+        island.top = island.baseTop + Math.sin(simTime * 0.95) * 7;
+
+        // Позиционируем поздравление над сугробом с хорошим запасом
+        updateGreeting();
+
+        // Обновляем 1D-массив сугроба
+        const totalSpan = island.width + DRIFT_OVERHANG * 2;
+        const newBinCount = Math.max(32, Math.ceil(totalSpan / BIN_SPACING) + 1);
+
+        if (preserveState && prevBins.length > 4 && prevWidth > 0) {
+          driftBins = new Array(newBinCount);
+          for (let i = 0; i < newBinCount; i++) {
+            const frac = i / (newBinCount - 1);
+            const srcPos = frac * (prevBins.length - 1);
+            const i0 = Math.floor(srcPos);
+            const i1 = Math.min(prevBins.length - 1, i0 + 1);
+            const t = srcPos - i0;
+            driftBins[i] = prevBins[i0] * (1 - t) + prevBins[i1] * t;
+          }
+
+          // Предметы остаются на своих местах относительно островка
+          for (const it of items) {
+            if (it.leaving) continue;
+            it.x = island.left + ((it.x - prevLeft) / prevWidth) * island.width;
+          }
+
+          // Переносим существующие снежки пропорционально ширине островка
+          for (let i = 0; i < snowballs.length; i++) {
+            const b = snowballs[i];
+            if (b.mode === 'resting' || b.mode === 'rolling') {
+              const relX = (b.x - prevLeft) / prevWidth;
+              b.x = island.left + Math.max(0.02, Math.min(0.98, relX)) * island.width;
+              const surfY = island.top - getDriftHeightAtX(b.x);
+              b.y = surfY - b.r * 0.88;
+            }
+          }
+        } else {
+          driftBins = new Array(newBinCount);
+          seedInitialDrift();
+          seedInitialSnowballs();
+        }
+      }
+
+      /**
+       * Поздравление висит над сугробом, а когда стоит ёлка — над её макушкой
+       */
+      function updateGreeting() {
+        if (!greetingWrapper) return;
+        let top = Math.max(70, island.baseTop - Math.min(132, Math.max(92, viewportH * 0.145)));
+        if (getTree()) top = Math.max(52, Math.min(top, island.baseTop - treeHeight() - 84));
+        greetingWrapper.style.top = Math.round(top) + 'px';
+      }
+
+      /**
+       * Формирование начального мягкого сугроба (как на скриншоте)
+       */
+      function seedInitialDrift() {
+        const n = driftBins.length;
+        for (let i = 0; i < n; i++) {
+          const u = i / (n - 1);
+          // Плавные естественные волны с мягким спадом по краям
+          const edgeFade = Math.sin(Math.min(1, u * 11) * (Math.PI / 2)) *
+                           Math.sin(Math.min(1, (1 - u) * 11) * (Math.PI / 2));
+          const mound = 10.5 + Math.sin(u * Math.PI * 2.1 - 0.3) * 1.8 + Math.cos(u * Math.PI * 6.4) * 0.9;
+          driftBins[i] = Math.max(0, mound * (0.28 + 0.72 * edgeFade));
+        }
+        // Несколько проходов сглаживания
+        for (let p = 0; p < 5; p++) {
+          relaxDrift();
+        }
+      }
+
+      /**
+       * Два стартовых снежка для композиции как на скриншоте
+       */
+      function seedInitialSnowballs() {
+        snowballs = [];
+        const leftBallX = island.left + island.width * 0.14;
+        const rightBallX = island.left + island.width * 0.86;
+        snowballs.push(createSnowball(leftBallX, 11, 'resting'));
+        snowballs.push(createSnowball(rightBallX, 24, 'resting'));
+      }
+
+      /**
+       * Создание объекта снежка с лёгкой живой неровностью
+       */
+      function createSnowball(x, r, mode = 'resting') {
+        const surfY = island.top - getDriftHeightAtX(x);
+        return {
+          x,
+          y: surfY - r * 0.88,
+          r,
+          vx: 0,
+          vy: 0,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: 0,
+          mode, // 'resting' | 'rolling' | 'held' | 'falling'
+          allowSurfaceShatter: false,
+          hasClearedSurface: false,
+          support: null,  // Шар, к которому прикреплён этот (null — лежит на сугробе)
+          attachAngle: 0, // Текущий угол крепления относительно опоры (-PI/2 — макушка)
+          attachGoal: 0,  // Угол, к которому шар плавно сползает
+          coal: [],           // Кусочки угля: положение и размер в долях радиуса
+          thrown: false,      // Брошен рукой — может разбить снеговика
+          softLanding: false, // Оседает после потери опоры: не разбивается и несёт свои шары
+          bumpAmp1: 0.03 + Math.random() * 0.025,
+          bumpAmp2: 0.018 + Math.random() * 0.02,
+          bumpPhase1: Math.random() * Math.PI * 2,
+          bumpPhase2: Math.random() * Math.PI * 2,
+          specks: Array.from({ length: 6 }, () => ({
+            a: Math.random() * Math.PI * 2,
+            d: 0.25 + Math.random() * 0.55,
+            s: 0.8 + Math.random() * 1.1
+          }))
+        };
+      }
+
+      // ============================================================
+      // 7. Работа с одномерным сугробом
+      // ============================================================
+      function xToBinIndex(x) {
+        const localX = x - (island.left - DRIFT_OVERHANG);
+        const span = island.width + DRIFT_OVERHANG * 2;
+        const frac = Math.max(0, Math.min(1, localX / span));
+        return Math.round(frac * (driftBins.length - 1));
+      }
+
+      function getDriftHeightAtX(x) {
+        const n = driftBins.length;
+        if (n === 0) return 0;
+        const localX = x - (island.left - DRIFT_OVERHANG);
+        const span = island.width + DRIFT_OVERHANG * 2;
+        if (localX < 0 || localX > span) return 0;
+        const pos = (localX / span) * (n - 1);
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(n - 1, i0 + 1);
+        const t = pos - i0;
+        return driftBins[i0] * (1 - t) + driftBins[i1] * t;
+      }
+
+      /**
+       * Накопление снега на поверхности (+20% ускорение через SNOW_ACCUM_FACTOR)
+       */
+      function depositSnowAt(x, amount) {
+        const idx = xToBinIndex(x);
+        const spread = 5;
+        const n = driftBins.length;
+        for (let offset = -spread; offset <= spread; offset++) {
+          const i = idx + offset;
+          if (i < 1 || i >= n - 1) continue;
+          const weight = Math.exp(-(offset * offset) / 7.5);
+          driftBins[i] = Math.min(
+            MAX_DRIFT_HEIGHT,
+            driftBins[i] + amount * weight * 0.48 * SNOW_ACCUM_FACTOR
+          );
+        }
+      }
+
+      /**
+       * Сбор снега из сугроба при скатывании снежка (возвращает собранный объём)
+       */
+      function scoopSnowAt(x, radius) {
+        const n = driftBins.length;
+        const idxCenter = xToBinIndex(x);
+        const binRadius = Math.max(2, Math.round(radius / BIN_SPACING));
+        let gathered = 0;
+
+        for (let offset = -binRadius; offset <= binRadius; offset++) {
+          const i = idxCenter + offset;
+          if (i < 1 || i >= n - 1) continue;
+          const norm = offset / (binRadius + 0.5);
+          const falloff = Math.max(0, 1 - norm * norm);
+          const current = driftBins[i];
+          const minRemaining = 2.0; // Оставляем тонкую заснеженную корку на островке
+          const avail = Math.max(0, current - minRemaining);
+          const take = Math.min(avail, avail * 0.55 * falloff + 0.9 * falloff);
+          if (take > 0) {
+            driftBins[i] -= take;
+            gathered += take;
+          }
+        }
+        return gathered;
+      }
+
+      /**
+       * Сглаживание и осыпание сугроба (угол естественного откоса)
+       */
+      function relaxDrift() {
+        const n = driftBins.length;
+        if (n < 3) return;
+
+        // Осыпание слишком крутых склонов
+        for (let i = 1; i < n - 1; i++) {
+          const diffR = driftBins[i] - driftBins[i + 1];
+          if (diffR > MAX_SLOPE_DIFF) {
+            const transfer = (diffR - MAX_SLOPE_DIFF) * 0.35;
+            driftBins[i] -= transfer;
+            driftBins[i + 1] += transfer;
+          }
+          const diffL = driftBins[i] - driftBins[i - 1];
+          if (diffL > MAX_SLOPE_DIFF) {
+            const transfer = (diffL - MAX_SLOPE_DIFF) * 0.35;
+            driftBins[i] -= transfer;
+            driftBins[i - 1] += transfer;
+          }
+        }
+
+        // Лёгкая фиксация спуска по самым краям
+        driftBins[0] = Math.min(driftBins[0], driftBins[1] * 0.55);
+        driftBins[n - 1] = Math.min(driftBins[n - 1], driftBins[n - 2] * 0.55);
+      }
+
+      // ============================================================
+      // 8. Частицы: снежинки, пыль и осколки разбивающихся снежков
+      // ============================================================
+      function createFlake(randomY = true) {
+        const cfg = WEATHER_CONFIG[weatherMode];
+        const size = 1.0 + Math.random() * 2.4;
+        return {
+          x: Math.random() * (viewportW + 120) - 60,
+          y: randomY ? Math.random() * viewportH : -10 - Math.random() * 40,
+          r: size,
+          vy: cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin),
+          vxDrift: (Math.random() - 0.5) * 16,
+          swayAmp: 6 + Math.random() * 14,
+          swayFreq: 0.7 + Math.random() * 1.4,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.32 + Math.random() * 0.56
+        };
+      }
+
+      function syncFlakeCount() {
+        const target = WEATHER_CONFIG[weatherMode].flakeCount;
+        while (flakes.length < target) {
+          flakes.push(createFlake(flakes.length < 40));
+        }
+        if (flakes.length > target) {
+          flakes.length = target;
+        }
+      }
+
+      function spawnSnowPuffs(x, y, count, speed = 80, baseVx = 0, baseVy = -30) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const mag = (0.3 + Math.random() * 0.85) * speed;
+          puffs.push({
+            x: x + (Math.random() - 0.5) * 8,
+            y: y + (Math.random() - 0.5) * 5,
+            vx: baseVx + Math.cos(angle) * mag,
+            vy: baseVy + Math.sin(angle) * mag * 0.75,
+            r: 1.5 + Math.random() * 3.0,
+            life: 0,
+            maxLife: 0.36 + Math.random() * 0.42
+          });
+        }
+        if (puffs.length > 320) {
+          puffs.splice(0, puffs.length - 320);
+        }
+      }
+
+      /**
+       * Зрелищное разбивание снежка на многоугольные осколки и облако снежной пыли
+       */
+      function shatterSnowball(ball, impactX, impactY, onSurface = true, radial = false) {
+        // В воздухе осколки летят во все стороны, у поверхности — веером вверх
+        const impactSpeed = Math.min(760, Math.hypot(ball.vx, ball.vy));
+        const power = Math.max(0.75, Math.min(1.9, impactSpeed / 245));
+        const sizeScale = Math.max(0.65, Math.min(1.65, ball.r / 17));
+
+        // Многоугольные вращающиеся куски снега
+        const chunkCount = Math.max(12, Math.min(30, Math.round(ball.r * 0.95)));
+        for (let i = 0; i < chunkCount; i++) {
+          const fanAngle = radial ? Math.random() * Math.PI * 2 : -Math.PI * (0.06 + Math.random() * 0.88);
+          const spd = (105 + Math.random() * 245) * power;
+          const chunkR = Math.max(2.1, ball.r * (0.14 + Math.random() * 0.21));
+
+          const verts = [];
+          const sides = 5 + Math.floor(Math.random() * 3);
+          for (let v = 0; v < sides; v++) {
+            const va = (v / sides) * Math.PI * 2;
+            const vr = chunkR * (0.72 + Math.random() * 0.44);
+            verts.push({ x: Math.cos(va) * vr, y: Math.sin(va) * vr });
+          }
+
+          chunks.push({
+            x: impactX + (Math.random() - 0.5) * ball.r * 0.85,
+            y: impactY - Math.random() * ball.r * 0.35,
+            vx: Math.cos(fanAngle) * spd + ball.vx * (0.28 + Math.random() * 0.22),
+            vy: Math.sin(fanAngle) * spd * 0.96 - (42 + Math.random() * 58) * sizeScale,
+            r: chunkR,
+            angle: Math.random() * Math.PI * 2,
+            vAngle: (Math.random() - 0.5) * 16,
+            bounced: false,
+            life: 0,
+            maxLife: 1.0 + Math.random() * 0.7,
+            verts,
+            shade: Math.random() > 0.38 ? '#f3f1ec' : '#d6dae0'
+          });
+        }
+        // Угольки разлетаются вместе со снегом
+        for (const p of ball.coal.slice(0, 24)) {
+          const size = Math.max(1.6, p.size * ball.r);
+          chunks.push({
+            x: impactX + p.u * ball.r,
+            y: impactY + p.v * ball.r,
+            vx: (Math.random() - 0.5) * 220 + ball.vx * 0.3,
+            vy: -60 - Math.random() * 170,
+            r: size,
+            angle: Math.random() * Math.PI * 2,
+            vAngle: (Math.random() - 0.5) * 16,
+            bounced: false,
+            life: 0,
+            maxLife: 1.0 + Math.random() * 0.6,
+            verts: p.verts.map((v) => ({ x: v.x * size, y: v.y * size })),
+            shade: '#1f1d22'
+          });
+        }
+        if (chunks.length > 240) {
+          chunks.splice(0, chunks.length - 240);
+        }
+
+        // Густое облако снежной пыли и брызг
+        const puffCount = Math.max(18, Math.min(48, Math.round(ball.r * 1.55)));
+        for (let i = 0; i < puffCount; i++) {
+          const fanAngle = radial ? Math.random() * Math.PI * 2 : -Math.PI * (0.04 + Math.random() * 0.92);
+          const spd = (55 + Math.random() * 225) * power;
+          puffs.push({
+            x: impactX + (Math.random() - 0.5) * ball.r,
+            y: impactY - Math.random() * ball.r * 0.3,
+            vx: Math.cos(fanAngle) * spd + ball.vx * 0.24,
+            vy: Math.sin(fanAngle) * spd * 0.82 - 28,
+            r: 1.8 + Math.random() * 4.4 * Math.min(1.3, sizeScale),
+            life: 0,
+            maxLife: 0.48 + Math.random() * 0.54
+          });
+        }
+        if (puffs.length > 340) {
+          puffs.splice(0, puffs.length - 340);
+        }
+
+        // Часть разбитого снега возвращается в сугроб
+        if (onSurface) {
+          const spread = Math.max(14, ball.r * 1.45);
+          const samples = 6;
+          const amount = Math.min(2.6, ball.r * 0.115);
+          for (let s = 0; s < samples; s++) {
+            depositSnowAt(impactX + (Math.random() - 0.5) * 2 * spread, amount);
+          }
+        }
+
+        playSnowCrunch(Math.min(1, 0.6 + power * 0.35));
+        playSnowPuff(Math.min(0.14, 0.06 + sizeScale * 0.042));
+      }
+
+      /**
+       * Смахивание снежка при клике
+       */
+      function flickSnowball(ball) {
+        const centerX = island.left + island.width * 0.5;
+        const dir = ball.x < centerX ? -1 : 1;
+        ball.mode = 'falling';
+        ball.allowSurfaceShatter = false;
+        ball.hasClearedSurface = false;
+        ball.vx = dir * (145 + Math.random() * 95);
+        ball.vy = -(230 + Math.random() * 85);
+        ball.vAngle = dir * (5.5 + Math.random() * 4);
+        spawnSnowPuffs(ball.x, ball.y + ball.r * 0.5, 16, 95, dir * 35, -70);
+        playSnowPuff(0.09);
+      }
+
+      // ============================================================
+      // 8а. Снеговик (шары сверху и по бокам) и столкновения в воздухе
+      // ============================================================
+      function isStackedOver(ball, base) {
+        for (let s = ball.support; s; s = s.support) {
+          if (s === base) return true;
+        }
+        return false;
+      }
+
+      function getStackRoot(ball) {
+        let root = ball;
+        while (root.support) root = root.support;
+        return root;
+      }
+
+      /**
+       * Свободно ли место у шара base под углом angle: не в сугробе и не внутри соседних шаров
+       */
+      function isAttachSpotFree(ball, base, angle) {
+        const dist = (base.r + ball.r) * STACK_PRESS;
+        const x = base.x + Math.cos(angle) * dist;
+        const y = base.y + Math.sin(angle) * dist;
+        if (y + ball.r * 0.88 > island.top - getDriftHeightAtX(x) + 4) return false;
+
+        const root = getStackRoot(base);
+        return !snowballs.some((o) =>
+          o !== ball && o !== base && !isStackedOver(o, ball) && getStackRoot(o) === root &&
+          Math.hypot(o.x - x, o.y - y) < (o.r + ball.r) * 0.85
+        );
+      }
+
+      /**
+       * Ищет, куда прикрепить ball: на макушку, сбоку (руки) или снизу по диагонали (ноги).
+       * Если место занято, сдвигает его по окружности до ближайшего свободного.
+       * Возвращает { base, angle } или null
+       */
+      function findAttachSpot(ball, reach, topOnly = false) {
+        let best = null;
+        let bestCost = Infinity;
+        for (let i = 0; i < snowballs.length; i++) {
+          const base = snowballs[i];
+          if (base === ball || base.mode !== 'resting' || isStackedOver(base, ball)) continue;
+          const dist = (base.r + ball.r) * STACK_PRESS;
+          const dx = ball.x - base.x;
+          const dy = ball.y - base.y;
+          const d = Math.hypot(dx, dy);
+          if (d > dist + reach || d < dist * 0.25) continue;
+
+          const nearTop = dy < 0 && Math.abs(dx) < Math.sin(STACK_TOP_ZONE) * d;
+          if (topOnly && !nearTop) continue;
+          const wanted = nearTop ? -Math.PI / 2 : Math.atan2(dy, dx);
+
+          let angle = null;
+          const maxSteps = topOnly ? 0 : 12; // До 60° в каждую сторону с шагом 5°
+          for (let k = 0; k <= maxSteps && angle === null; k++) {
+            const delta = (k * Math.PI) / 36;
+            // Сначала пробуем сторону, где находится сам шар
+            const side = dx >= 0 ? 1 : -1;
+            if (isAttachSpotFree(ball, base, wanted + delta * side)) angle = wanted + delta * side;
+            else if (isAttachSpotFree(ball, base, wanted - delta * side)) angle = wanted - delta * side;
+          }
+          if (angle === null) continue;
+
+          const cost = Math.hypot(Math.cos(angle) * dist - dx, Math.sin(angle) * dist - dy);
+          if (cost < bestCost) {
+            best = { base, angle };
+            bestCost = cost;
+          }
+        }
+        return best;
+      }
+
+      function attachSnowball(ball, spot) {
+        const base = spot.base;
+        const current = Math.atan2(ball.y - base.y, ball.x - base.x);
+        // Кратчайший путь от текущего угла до места крепления
+        const turn = Math.atan2(Math.sin(current - spot.angle), Math.cos(current - spot.angle));
+        ball.mode = 'resting';
+        ball.thrown = false;
+        ball.softLanding = false;
+        ball.support = base;
+        ball.attachGoal = spot.angle;
+        ball.attachAngle = spot.angle + turn;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.vAngle = 0;
+        ball.allowSurfaceShatter = false;
+        ball.hasClearedSurface = false;
+
+        // Прикреплённые шары рисуются поверх своей опоры
+        const moved = snowballs.filter((b) => b === ball || isStackedOver(b, ball));
+        snowballs = snowballs.filter((b) => !moved.includes(b)).concat(moved);
+
+        updateStacks(0);
+        spawnSnowPuffs(
+          ball.x - Math.cos(ball.attachAngle) * ball.r * 0.85,
+          ball.y - Math.sin(ball.attachAngle) * ball.r * 0.85,
+          9, 48, 0, -18
+        );
+        playSnowCrunch(0.5);
+      }
+
+      /**
+       * Держит шары на своих опорах; если опора улетела или разбилась — роняет их
+       */
+      function updateStacks(dt) {
+        // Каждая опора стоит в массиве раньше прикреплённых к ней шаров
+        for (let i = 0; i < snowballs.length; i++) {
+          const b = snowballs[i];
+          const s = b.support;
+          if (!s) continue;
+
+          if ((s.mode === 'falling' && !s.softLanding) || !snowballs.includes(s)) {
+            b.support = null;
+            b.mode = 'falling';
+            b.allowSurfaceShatter = true;
+            b.hasClearedSurface = true;
+            b.vx = s.vx * 0.35 + (Math.random() - 0.5) * 40;
+            b.vy = Math.min(0, s.vy * 0.35) - 40;
+            b.vAngle = b.vx / Math.max(10, b.r);
+            continue;
+          }
+
+          // Мягко сползает к своему месту, чтобы снеговик стоял ровно
+          b.attachAngle = b.attachGoal + (b.attachAngle - b.attachGoal) * Math.pow(0.02, dt);
+          const dist = (s.r + b.r) * STACK_PRESS;
+          b.x = s.x + Math.cos(b.attachAngle) * dist;
+          b.y = s.y + Math.sin(b.attachAngle) * dist;
+        }
+      }
+
+      /**
+       * Столкновения летящих шаров друг с другом (и с шаром в руке): оба разлетаются
+       */
+      function collideAirborneSnowballs(dt) {
+        const pointerIsFresh = performance.now() - pointer.lastMoveTime < 95;
+        const velocityOf = (b) => {
+          if (b.mode !== 'held') return { x: b.vx, y: b.vy };
+          return pointerIsFresh ? { x: pointer.vx, y: pointer.vy } : { x: 0, y: 0 };
+        };
+        const flying = snowballs.filter((b) => b.mode === 'falling' || b.mode === 'held');
+        const broken = new Set();
+
+        for (let i = 0; i < flying.length; i++) {
+          for (let j = i + 1; j < flying.length; j++) {
+            const a = flying[i];
+            const b = flying[j];
+            if (broken.has(a) || broken.has(b)) continue;
+
+            const va = velocityOf(a);
+            const vb = velocityOf(b);
+            const rvx = vb.x - va.x;
+            const rvy = vb.y - va.y;
+            const speedSq = rvx * rvx + rvy * rvy;
+            if (speedSq < AIR_HIT_MIN_SPEED * AIR_HIT_MIN_SPEED) continue;
+
+            // Ближайшее сближение за кадр — быстрые шары не проскочат друг сквозь друга
+            const startX = b.x - a.x - rvx * dt;
+            const startY = b.y - a.y - rvy * dt;
+            const approach = -(startX * rvx + startY * rvy);
+            if (approach <= 0) continue; // Уже разлетаются
+            const t = Math.min(dt, approach / speedSq);
+            const gap = Math.hypot(startX + rvx * t, startY + rvy * t);
+            if (gap > (a.r + b.r) * AIR_HIT_FORGIVENESS) continue;
+
+            broken.add(a);
+            broken.add(b);
+
+            // Обмен импульсом: облако осколков каждого шара уносит в сторону удара
+            const ma = a.r * a.r;
+            const mb = b.r * b.r;
+            const kb = mb / (ma + mb);
+            const ka = ma / (ma + mb);
+            a.vx = va.x + rvx * kb * 1.6;
+            a.vy = va.y + rvy * kb * 1.6;
+            b.vx = vb.x - rvx * ka * 1.6;
+            b.vy = vb.y - rvy * ka * 1.6;
+            shatterSnowball(a, a.x, a.y, false, true);
+            shatterSnowball(b, b.x, b.y, false, true);
+          }
+        }
+
+        if (broken.size > 0) {
+          if (broken.has(pointer.targetBall)) releasePointer();
+          snowballs = snowballs.filter((b) => !broken.has(b));
+        }
+      }
+
+      /**
+       * Разрушает одну часть снеговика: шары сбоку осыпаются, стоящий сверху оседает вниз
+       */
+      function breakSnowmanPart(part) {
+        for (const b of snowballs) {
+          if (b.support !== part) continue;
+          const isOnTop = Math.abs(b.attachGoal + Math.PI / 2) < STACK_TOP_ZONE;
+          if (!isOnTop) continue; // Боковые шары уронит updateStacks
+          b.support = null;
+          b.mode = 'falling';
+          b.softLanding = true;
+          b.thrown = false;
+          b.allowSurfaceShatter = true;
+          b.hasClearedSurface = true;
+          b.vx = 0;
+          b.vy = 0;
+          b.vAngle = 0;
+        }
+        shatterSnowball(part, part.x, part.y, false, true);
+        snowballs = snowballs.filter((b) => b !== part);
+      }
+
+      /**
+       * Попадание брошенного шара в снеговика или лежащий шар
+       */
+      function collideThrownWithSnowmen(dt) {
+        const thrown = snowballs.filter((b) => b.mode === 'falling' && b.thrown);
+        for (const b of thrown) {
+          const speedSq = b.vx * b.vx + b.vy * b.vy;
+          const speed = Math.sqrt(speedSq);
+          if (speed < 1) continue;
+          // Мягкое падение сверху: шар сейчас встанет на макушку
+          if (isGentleLanding(b) && findAttachSpot(b, 24, true)) continue;
+
+          // Первый шар на пути за этот кадр
+          let hit = null;
+          let hitTime = Infinity;
+          for (const o of snowballs) {
+            if (o === b || o.mode !== 'resting') continue;
+            const sx = b.x - b.vx * dt - o.x;
+            const sy = b.y - b.vy * dt - o.y;
+            const approach = -(sx * b.vx + sy * b.vy);
+            if (approach <= 0) continue; // Летит прочь
+            const reach = (b.r + o.r) * 0.95;
+            const tNear = approach / speedSq;
+            const missSq = sx * sx + sy * sy - approach * tNear;
+            if (missSq > reach * reach) continue;
+            const t = Math.max(0, tNear - Math.sqrt(reach * reach - missSq) / speed);
+            if (t <= dt && t < hitTime) {
+              hit = o;
+              hitTime = t;
+            }
+          }
+          if (!hit) continue;
+
+          const hitX = b.x - b.vx * (dt - hitTime);
+          const hitY = b.y - b.vy * (dt - hitTime);
+          if (speed >= BREAK_SPEED) {
+            hit.vx = b.vx * 0.7;
+            hit.vy = b.vy * 0.7;
+            breakSnowmanPart(hit);
+          }
+          b.vx *= 0.4;
+          b.vy *= 0.4;
+          shatterSnowball(b, hitX, hitY, false, true);
+          snowballs = snowballs.filter((o) => o !== b);
+        }
+      }
+
+      function isGentleLanding(b) {
+        return b.vy > 0 && Math.abs(b.vx) <= 220 && Math.hypot(b.vx, b.vy) <= STACK_MAX_SPEED;
+      }
+
+      // ============================================================
+      // 8б. Предметы: ёлка, подарки и гирлянда
+      // ============================================================
+      const GIFT_KINDS = {
+        cube:  { w: 30, h: 28, name: 'Коробка' },
+        tall:  { w: 21, h: 40, name: 'Высокая коробка' },
+        flat:  { w: 42, h: 17, name: 'Плоская коробка' },
+        round: { w: 32, h: 25, name: 'Круглая коробка' },
+        bag:   { w: 29, h: 34, name: 'Мешочек' },
+        candy: { w: 46, h: 18, name: 'Конфета' }
+      };
+      const GIFT_COLORS = [
+        ['#b5402f', '#f0dcb4'], ['#2f6e55', '#e3b34f'], ['#35608c', '#e9e4d8'],
+        ['#d79a3a', '#8f2f2a'], ['#7c3d63', '#ecc6a0'], ['#e6dcc8', '#b5402f'],
+        ['#23575e', '#e58a5c'], ['#c8674a', '#29483f']
+      ];
+      const GIFT_PATTERNS = ['plain', 'stripes', 'dots'];
+      const BULB_COLORS = ['#ffcf6b', '#ff6b57', '#6fd3a0', '#74b6ff', '#ff9fc4'];
+      const BULB_SPACING = 0.062; // Шаг лампочек в долях высоты ёлки
+
+      function shuffled(list) {
+        const a = list.slice();
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function createGift(kind, colors) {
+        return {
+          type: 'gift', kind, colors,
+          pattern: GIFT_PATTERNS[Math.floor(Math.random() * GIFT_PATTERNS.length)],
+          x: 0, y: 0, vy: 0, state: 'resting'
+        };
+      }
+
+      /** Ёлка хранится в долях своей высоты: основание в (0, 0), макушка в (0, -1) */
+      function createTree() {
+        const tiers = [];
+        for (let i = 0; i < 5; i++) {
+          const t = i / 4;
+          const bottom = -0.1 - i * 0.165;
+          const top = i === 4 ? -1 : bottom - (0.36 - 0.1 * t);
+          const half = 0.33 - 0.2 * t;
+          const edge = [];
+          const steps = 10 - i;
+          for (let k = 0; k <= steps; k++) {
+            const u = (k / steps) * 2 - 1;
+            const isTip = k % 2 === 0 || k === steps;
+            edge.push({
+              x: u * half,
+              y: bottom + (isTip ? 0.014 : -0.018) - Math.abs(u) * 0.02 + (Math.random() - 0.5) * 0.012,
+              isTip,
+              shade: (Math.random() - 0.5) * 7
+            });
+          }
+          tiers.push({ top, bottom, half, edge });
+        }
+        return { type: 'tree', x: 0, y: 0, vy: 0, state: 'resting', tiers, garlands: [] };
+      }
+
+      function getTree() {
+        return items.find((it) => it.type === 'tree' && !it.leaving) || null;
+      }
+
+      function treeHeight() {
+        return Math.max(110, Math.min(210, island.width * 0.5, island.baseTop - 130));
+      }
+
+      function giftScale() {
+        return Math.max(0.72, Math.min(1, island.width / 640));
+      }
+
+      /** Полуширина силуэта ёлки на высоте v (в долях высоты) */
+      function treeHalfWidth(tree, v) {
+        let half = 0.02;
+        for (const t of tree.tiers) {
+          if (v < t.top || v > t.bottom + 0.01) continue;
+          half = Math.max(half, t.half * Math.min(1, (v - t.top) / (t.bottom - t.top)));
+        }
+        return half;
+      }
+
+      function itemRestY(item) {
+        const surfY = island.top - getDriftHeightAtX(item.x);
+        if (item.type === 'wear') {
+          return surfY - (item.kind === 'hat' ? 1 : item.kind === 'scarf' ? item.size * 0.25 : 3);
+        }
+        return surfY + (item.type === 'tree' ? 5 : 3);
+      }
+
+      function isOverIslandX(x) {
+        return x >= island.left + 8 && x <= island.right - 8;
+      }
+
+      function hitTestItem(x, y, type) {
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          if (it.type !== type || it.leaving) continue;
+          if (type === 'gift') {
+            const k = GIFT_KINDS[it.kind];
+            const s = giftScale();
+            if (Math.abs(x - it.x) <= (k.w * s) / 2 + 5 && y <= it.y + 5 && y >= it.y - k.h * s - 11) return it;
+          } else {
+            const h = treeHeight();
+            const v = (y - it.y) / h;
+            if (v <= 0 && v >= -1.03 && Math.abs(x - it.x) / h <= treeHalfWidth(it, v) + 0.03) return it;
+          }
+        }
+        return null;
+      }
+
+      function placeItem(item, x, y = -Infinity) {
+        item.x = x;
+        // Щелчком предмет ставится у самого снега, а брошенный из панели падает из-под курсора
+        const restY = itemRestY(item);
+        item.y = y === -Infinity ? restY - 16 : Math.min(y, restY - 2);
+        item.vy = 0;
+        item.state = 'falling';
+        if (!items.includes(item)) items.push(item);
+        updateGreeting();
+      }
+
+      function releaseItem(item) {
+        item.vx = 0;
+        item.vy = 0;
+        if (item.type === 'wear') {
+          const spot = findWearSpot(item.kind, item.x, item.y);
+          if (spot) {
+            putOnWear(item, spot);
+            return;
+          }
+        }
+        item.state = 'falling';
+        if (isOverIslandX(item.x)) {
+          item.y = Math.min(item.y, itemRestY(item));
+        } else {
+          item.leaving = true; // Стянули за край — предмет улетает вниз
+          updateGreeting();
+        }
+      }
+
+      function updateItems(dt) {
+        if (!itemsMenu.hidden) syncItemsMenu();
+        for (const it of items) {
+          if (it.state === 'worn') {
+            updateWear(it);
+          } else if (it.state === 'resting') {
+            it.y = itemRestY(it);
+          } else if (it.state === 'falling') {
+            it.vy += GRAVITY * dt;
+            it.y += it.vy * dt;
+            if (it.vx) {
+              it.x += it.vx * dt;
+              // Вещь не должна сама улететь с островка
+              if (!it.leaving) it.x = Math.max(island.left + 24, Math.min(island.right - 24, it.x));
+            }
+            if (it.leaving) continue;
+            const restY = itemRestY(it);
+            if (it.y >= restY) {
+              it.y = restY;
+              it.vx = 0;
+              it.vy = 0;
+              it.state = 'resting';
+              spawnSnowPuffs(it.x, restY - 3, it.type === 'tree' ? 16 : 7, 60, 0, -28);
+              playSnowCrunch(it.type === 'tree' ? 0.6 : 0.35);
+            }
+          }
+        }
+        items = items.filter((it) => !it.leaving || it.y < viewportH + treeHeight() + 20);
+      }
+
+      // ---------- Гирлянда ----------
+      function addGarlandPoint(x, y) {
+        const { tree, garland } = pointer.stroke;
+        const h = treeHeight();
+        // Провод не выходит за силуэт ёлки: лишнее прижимается к краю веток
+        const v = Math.max(-0.985, Math.min(-0.09, (y - tree.y) / h));
+        const limit = treeHalfWidth(tree, v) + 0.012;
+        const u = Math.max(-limit, Math.min(limit, (x - tree.x) / h));
+        const last = garland.points[garland.points.length - 1];
+        if (last && Math.hypot(u - last.x, v - last.y) < 0.012) return;
+        garland.points.push({ x: u, y: v });
+
+        // Лампочки равномерно вдоль провода
+        if (!last) {
+          garland.bulbs.push({ x: u, y: v });
+          return;
+        }
+        const len = Math.hypot(u - last.x, v - last.y);
+        let at = BULB_SPACING - garland.tail;
+        while (at <= len) {
+          garland.bulbs.push({ x: last.x + ((u - last.x) * at) / len, y: last.y + ((v - last.y) * at) / len });
+          at += BULB_SPACING;
+        }
+        garland.tail = len - (at - BULB_SPACING);
+      }
+
+      function startGarland(x, y) {
+        const tree = getTree();
+        if (!tree) return false;
+        const h = treeHeight();
+        if (Math.abs(x - tree.x) > h * 0.42 || y > tree.y + 12 || y < tree.y - h - 24) return false;
+        const garland = { points: [], bulbs: [], tail: 0 };
+        tree.garlands.push(garland);
+        pointer.stroke = { tree, garland };
+        addGarlandPoint(x, y);
+        return true;
+      }
+
+      function finishGarland() {
+        const { tree, garland } = pointer.stroke;
+        // Случайный клик без движения гирляндой не считается
+        if (garland.bulbs.length < 2) tree.garlands = tree.garlands.filter((g) => g !== garland);
+      }
+
+      // ---------- Отрисовка ----------
+      function drawTree(c, tree, h) {
+        c.save();
+        const gust = WEATHER_CONFIG[weatherMode].windBase;
+        const sway = Math.sin(simTime * 1.3) * 0.005 + (gust / 62) * 0.012 * (1 + Math.sin(simTime * 3.1) * 0.4);
+        c.transform(h, 0, -sway * h, h, 0, 0);
+
+        c.fillStyle = '#4b3427';
+        c.fillRect(-0.035, -0.16, 0.07, 0.165);
+        c.fillStyle = 'rgba(18, 12, 9, 0.35)';
+        c.fillRect(0.005, -0.16, 0.03, 0.165);
+
+        for (let i = 0; i < tree.tiers.length; i++) {
+          const t = tree.tiers[i];
+          for (let k = 0; k < t.edge.length - 1; k++) {
+            const a = t.edge[k];
+            const b = t.edge[k + 1];
+            // Свет слева сверху, верхние ярусы светлее
+            const side = (a.x + b.x) / (2 * t.half);
+            const light = 25 + i * 1.6 - side * 6.5 + a.shade * 0.55;
+            c.fillStyle = `hsl(${156 - i * 2}, 33%, ${light.toFixed(1)}%)`;
+            c.strokeStyle = c.fillStyle;
+            c.lineWidth = 0.004;
+            c.beginPath();
+            c.moveTo(0, t.top);
+            c.lineTo(a.x, a.y);
+            c.lineTo(b.x, b.y);
+            c.closePath();
+            c.fill();
+            c.stroke();
+          }
+          // Снег на кончиках веток
+          c.fillStyle = 'rgba(240, 242, 241, 0.86)';
+          for (let k = 0; k < t.edge.length; k++) {
+            const p = t.edge[k];
+            if (!p.isTip) continue;
+            const l = t.edge[k - 1];
+            const r = t.edge[k + 1];
+            c.beginPath();
+            c.moveTo(p.x, p.y);
+            if (l) c.lineTo(p.x + (l.x - p.x) * 0.62, p.y + (l.y - p.y) * 0.62);
+            c.lineTo(p.x * 0.9, p.y + (t.top - p.y) * 0.1);
+            if (r) c.lineTo(p.x + (r.x - p.x) * 0.62, p.y + (r.y - p.y) * 0.62);
+            c.closePath();
+            c.fill();
+          }
+        }
+        // Снежная шапка на макушке
+        c.beginPath();
+        c.moveTo(0, -1.006);
+        c.lineTo(-0.03, -0.945);
+        c.lineTo(-0.008, -0.957);
+        c.lineTo(0.012, -0.94);
+        c.lineTo(0.027, -0.952);
+        c.closePath();
+        c.fill();
+
+        for (const g of tree.garlands) drawGarland(c, g);
+        c.restore();
+      }
+
+      function drawGarland(c, g) {
+        const pts = g.points;
+        if (pts.length > 1) {
+          c.beginPath();
+          c.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length - 1; i++) {
+            c.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+          }
+          c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+          c.strokeStyle = '#14231d';
+          c.lineWidth = 0.0085;
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.stroke();
+        }
+        for (let i = 0; i < g.bulbs.length; i++) {
+          const b = g.bulbs[i];
+          const glow = 0.62 + 0.38 * Math.sin(simTime * 2.4 + i * 1.9);
+          const y = b.y + 0.013;
+          c.fillStyle = BULB_COLORS[i % BULB_COLORS.length];
+          c.globalAlpha = 0.1 + 0.12 * glow;
+          c.beginPath();
+          c.arc(b.x, y, 0.046, 0, Math.PI * 2);
+          c.fill();
+          c.globalAlpha = 0.16 + 0.2 * glow;
+          c.beginPath();
+          c.arc(b.x, y, 0.028, 0, Math.PI * 2);
+          c.fill();
+          c.globalAlpha = 0.65 + 0.35 * glow;
+          c.beginPath();
+          c.ellipse(b.x, y, 0.0125, 0.0165, 0, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = '#fffaf0';
+          c.globalAlpha = 0.75 * glow;
+          c.beginPath();
+          c.arc(b.x - 0.003, y - 0.004, 0.005, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.globalAlpha = 1;
+      }
+
+      /** Рисует подарок: основание по центру в (0, 0) */
+      function drawGift(c, gift, s) {
+        const { w, h } = GIFT_KINDS[gift.kind];
+        const [wrap, ribbon] = gift.colors;
+        const L = -w / 2;
+        c.save();
+        c.scale(s, s);
+
+        // Контур упаковки
+        const body = new Path2D();
+        if (gift.kind === 'round') {
+          body.moveTo(L, -h + 4);
+          body.lineTo(L, -4);
+          body.ellipse(0, -4, w / 2, 4, 0, Math.PI, 0, true);
+          body.lineTo(-L, -h + 4);
+          body.ellipse(0, -h + 4, w / 2, 4, 0, 0, Math.PI, true);
+        } else if (gift.kind === 'bag') {
+          body.moveTo(-5, -h + 10);
+          body.bezierCurveTo(L - 3, -h + 17, L - 1, 0, L + 5, 0);
+          body.lineTo(-L - 5, 0);
+          body.bezierCurveTo(-L + 1, 0, -L + 3, -h + 17, 5, -h + 10);
+          body.lineTo(10, -h + 1);
+          body.lineTo(4, -h + 4);
+          body.lineTo(0, -h);
+          body.lineTo(-4, -h + 4);
+          body.lineTo(-10, -h + 1);
+        } else if (gift.kind === 'candy') {
+          body.moveTo(-13, -h / 2);
+          body.lineTo(L, -h + 1);
+          body.lineTo(L + 3, -h / 2);
+          body.lineTo(L, -1);
+          body.closePath();
+          body.moveTo(13, -h / 2);
+          body.lineTo(-L, -h + 1);
+          body.lineTo(-L - 3, -h / 2);
+          body.lineTo(-L, -1);
+          body.closePath();
+          body.roundRect(-14, -h, 28, h, 8);
+        } else {
+          body.roundRect(L, -h, w, h, 1.5);
+        }
+        body.closePath();
+        c.fillStyle = wrap;
+        c.fill(body);
+
+        c.save();
+        c.clip(body);
+        if (gift.pattern !== 'plain') {
+          c.globalAlpha = 0.34;
+          c.fillStyle = ribbon;
+          c.strokeStyle = ribbon;
+          c.lineWidth = 2;
+          if (gift.pattern === 'stripes') {
+            for (let x = L - h; x < -L + h; x += 7) {
+              c.beginPath();
+              c.moveTo(x, 0);
+              c.lineTo(x + h, -h);
+              c.stroke();
+            }
+          } else {
+            for (let row = 0; row * 6 < h + 4; row++) {
+              for (let x = L + (row % 2 ? 4 : 0); x <= -L + 2; x += 8) {
+                c.beginPath();
+                c.arc(x, -3 - row * 6, 1.3, 0, Math.PI * 2);
+                c.fill();
+              }
+            }
+          }
+          c.globalAlpha = 1;
+        }
+
+        // Лента
+        c.fillStyle = ribbon;
+        if (gift.kind === 'bag') {
+          c.fillRect(-7, -h + 9, 14, 3);
+        } else if (gift.kind === 'candy') {
+          c.fillRect(-13, -h, 2.6, h);
+          c.fillRect(10.4, -h, 2.6, h);
+        } else {
+          c.fillRect(-2.5, -h, 5, h);
+          if (gift.kind === 'cube') c.fillRect(L, -h * 0.55, w, 4.5);
+        }
+
+        // Объём: блик слева, тень справа
+        const vol = c.createLinearGradient(L, 0, -L, 0);
+        vol.addColorStop(0, 'rgba(255, 255, 255, 0.2)');
+        vol.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+        vol.addColorStop(1, 'rgba(14, 12, 20, 0.36)');
+        c.fillStyle = vol;
+        c.fillRect(L - 4, -h - 2, w + 8, h + 4);
+        c.restore();
+
+        // Крышка
+        if (gift.kind === 'cube' || gift.kind === 'tall' || gift.kind === 'round') {
+          c.fillStyle = 'rgba(14, 12, 20, 0.24)';
+          c.fillRect(L, -h + 6.5, w, 1.3);
+        }
+
+        // Бант
+        if (gift.kind !== 'candy') {
+          const by = gift.kind === 'bag' ? -h + 10.5 : -h;
+          const bs = gift.kind === 'bag' ? 0.75 : 1;
+          c.fillStyle = ribbon;
+          c.strokeStyle = 'rgba(14, 12, 20, 0.28)';
+          c.lineWidth = 0.7;
+          for (const dir of [-1, 1]) {
+            c.beginPath();
+            c.moveTo(0, by);
+            c.bezierCurveTo(dir * 4 * bs, by - 10 * bs, dir * 13 * bs, by - 8 * bs, dir * 10 * bs, by - 2 * bs);
+            c.closePath();
+            c.fill();
+            c.stroke();
+          }
+          c.beginPath();
+          c.arc(0, by - 1, 2.3 * bs, 0, Math.PI * 2);
+          c.fill();
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      function drawItem(item, alpha = 1) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(item.x, item.y);
+        if (item.type === 'tree') drawTree(ctx, item, treeHeight());
+        else drawGift(ctx, item, giftScale());
+
+        // Основание слегка утопает в снегу
+        if (item.state === 'resting' && alpha === 1) {
+          const half = item.type === 'tree'
+            ? treeHeight() * 0.1
+            : (GIFT_KINDS[item.kind].w * giftScale()) / 2 + 3;
+          ctx.fillStyle = '#f1f0ec';
+          ctx.beginPath();
+          ctx.ellipse(0, 1, half, item.type === 'tree' ? 5 : 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawItems() {
+        for (const it of items) if (it.type === 'tree') drawItem(it);
+        for (const it of items) if (it.type === 'gift') drawItem(it);
+        for (const it of items) {
+          if (it.type === 'wear' && !it.ball && it !== pointer.item) {
+            drawWear(ctx, it, it.x, it.y, it.size, false);
+          }
+        }
+        // Полупрозрачная примерка: куда встанет предмет
+        if (tool && tool.item && tool.item.type !== 'wear' && hover && isOverIslandX(hover.x)) {
+          const ghost = Object.assign({}, tool.item, { x: hover.x, state: 'resting' });
+          ghost.y = itemRestY(ghost);
+          drawItem(ghost, tool.drag ? 0.35 : 0.55);
+        }
+      }
+
+      /** Расстояние от курсора до основания предмета, который тащат из панели */
+      function dragOffsetY(item) {
+        if (item.type === 'tree') return treeHeight() * 0.5;
+        return item.type === 'gift' ? GIFT_KINDS[item.kind].h * giftScale() * 0.5 : 0;
+      }
+
+      /** Сам предмет под курсором во время перетаскивания из панели */
+      function drawDraggedItem() {
+        if (!tool || !tool.drag || !hover || tool.item.type === 'wear') return;
+        const y = hover.y + dragOffsetY(tool.item);
+        drawItem(Object.assign({}, tool.item, { x: hover.x, y, state: 'held' }), 0.95);
+      }
+
+      // ---------- Меню ----------
+      function setTool(next, tile = null) {
+        tool = next;
+        hover = null;
+        for (const el of itemsMenu.querySelectorAll('.is-picked')) el.classList.remove('is-picked');
+        if (tile) tile.classList.add('is-picked');
+        const drawing = !!tool && !tool.item;
+        const active = !!tool && !tool.drag;
+        btnItems.classList.toggle('accent', active);
+        btnItems.classList.toggle('keep-label', active);
+        labelItems.textContent = !active ? 'Предметы' : drawing ? 'Готово' : 'Отмена';
+        canvas.style.cursor = tool ? 'crosshair' : 'default';
+      }
+
+      function drawPreview(cv, draw) {
+        const w = 64;
+        const h = 58;
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        cv.width = w * ratio;
+        cv.height = h * ratio;
+        const c = cv.getContext('2d');
+        c.scale(ratio, ratio);
+        c.translate(w / 2, h - 5);
+        draw(c);
+      }
+
+      /** На широком экране панель не закрывает островок и остаётся открытой во время работы */
+      function isPanelDocked() {
+        return viewportW >= 900;
+      }
+
+      function closePanelIfCovering() {
+        if (!isPanelDocked()) closeItemsMenu();
+      }
+
+      /** Доступность кнопок панели, пока она открыта */
+      function syncItemsMenu() {
+        const tree = getTree();
+        // Ёлка допускается только одна
+        pickTree.disabled = !!tree;
+        labelTree.textContent = tree ? 'Уже стоит' : 'Ёлка';
+        pickGarland.classList.toggle('is-off', !tree);
+        garlandClear.hidden = !tree || tree.garlands.length === 0;
+        coalErase.hidden = !snowballs.some((b) => b.coal.length > 0);
+      }
+
+      /** Ставит предмет выбранного инструмента в точку (x, y); false — туда нельзя */
+      function placeToolItem(x, y) {
+        const { item, placed, drag } = tool;
+        const spot = item.type === 'wear' ? findWearSpot(item.kind, x, y) : null;
+        if (spot) putOnWear(item, spot);
+        else if (isOverIslandX(x)) placeItem(item, x, drag ? y + dragOffsetY(item) : undefined);
+        else return false;
+        if (placed) placed();
+        setTool(null);
+        return true;
+      }
+
+      // ---------- Плитки: щелчок выбирает предмет, перетаскивание сразу ставит ----------
+      const tileSpecs = new WeakMap();
+      let menuDrag = null;        // Нажатая плитка, которую тащат или вот-вот потащат
+      let skipTileClick = false;  // Щелчок после перетаскивания не считается
+
+      /** spec: { kind, hint, make() — новый предмет, placed() — после установки } */
+      function bindItemTile(tile, spec) {
+        tileSpecs.set(tile, spec);
+        tile.classList.add('can-drag');
+        tile.addEventListener('click', () => {
+          closePanelIfCovering();
+          setTool({ kind: spec.kind, item: spec.make(), placed: spec.placed }, tile);
+          showToast(spec.hint);
+        });
+      }
+
+      function beginMenuDrag(x, y) {
+        const { spec, tile } = menuDrag;
+        menuDrag.active = true;
+        clearTimeout(menuDrag.holdTimer);
+        setTool({ kind: spec.kind, item: spec.make(), placed: spec.placed, drag: true }, tile);
+        itemsMenu.classList.add('is-dragging');
+        moveMenuDrag(x, y);
+      }
+
+      function moveMenuDrag(x, y) {
+        hover = { x, y };
+        tool.item.x = x;
+        tool.item.y = y;
+        document.body.style.cursor = 'grabbing';
+      }
+
+      function endMenuDrag() {
+        if (!menuDrag) return;
+        clearTimeout(menuDrag.holdTimer);
+        if (menuDrag.active) {
+          skipTileClick = true;
+          if (tool && tool.drag) setTool(null);
+        }
+        menuDrag = null;
+        itemsMenu.classList.remove('is-dragging');
+        document.body.style.cursor = '';
+      }
+
+      itemsMenu.addEventListener('pointerdown', (e) => {
+        skipTileClick = false;
+        const tile = e.target.closest('.can-drag');
+        if (!tile || tile.disabled || menuDrag || pointer.active || e.button !== 0) return;
+        ensureAudio();
+        tile.setPointerCapture(e.pointerId);
+        menuDrag = {
+          id: e.pointerId, tile, spec: tileSpecs.get(tile), active: false,
+          x: e.clientX, y: e.clientY, lastY: e.clientY, scrolling: false, holdTimer: null,
+          canScroll: e.pointerType !== 'mouse' && itemsMenu.scrollHeight > itemsMenu.clientHeight + 1
+        };
+        // В прокручиваемой панели пальцем: удержание начинает перетаскивание
+        if (menuDrag.canScroll) {
+          menuDrag.holdTimer = setTimeout(() => {
+            if (menuDrag && !menuDrag.active && !menuDrag.scrolling) beginMenuDrag(menuDrag.x, menuDrag.y);
+          }, 260);
+        }
+      });
+
+      itemsMenu.addEventListener('pointermove', (e) => {
+        if (!menuDrag || e.pointerId !== menuDrag.id) return;
+        const d = menuDrag;
+        if (!d.active && !d.scrolling) {
+          const dx = Math.abs(e.clientX - d.x);
+          const dy = Math.abs(e.clientY - d.y);
+          if (Math.hypot(dx, dy) < 6) return;
+          if (d.canScroll && dy > dx) {
+            // Вертикальное движение пальцем листает панель
+            d.scrolling = true;
+            skipTileClick = true;
+            clearTimeout(d.holdTimer);
+          } else {
+            beginMenuDrag(e.clientX, e.clientY);
+          }
+        }
+        if (d.scrolling) itemsMenu.scrollTop -= e.clientY - d.lastY;
+        d.lastY = e.clientY;
+      });
+
+      itemsMenu.addEventListener('pointerup', (e) => {
+        if (!menuDrag || e.pointerId !== menuDrag.id) return;
+        if (menuDrag.active && tool && tool.drag) {
+          // Вернули туда, откуда взяли, — передумали. Но на телефоне прямо под
+          // плиткой может быть снеговик: тогда вещь надевается, как показала примерка
+          const onBall = tool.item.type === 'wear' && findWearSpot(tool.item.kind, e.clientX, e.clientY);
+          const back = !onBall && Math.hypot(e.clientX - menuDrag.x, e.clientY - menuDrag.y) < 16;
+          if (!back) placeToolItem(e.clientX, e.clientY);
+        }
+        endMenuDrag();
+      });
+
+      itemsMenu.addEventListener('pointercancel', (e) => {
+        if (menuDrag && e.pointerId === menuDrag.id) endMenuDrag();
+      });
+
+      itemsMenu.addEventListener('click', (e) => {
+        if (!skipTileClick) return;
+        skipTileClick = false;
+        e.stopPropagation();
+        e.preventDefault();
+      }, true);
+
+      function openItemsMenu() {
+        // Каждый раз новые случайные цвета и узоры для шести видов подарков
+        const colors = shuffled(GIFT_COLORS);
+        giftGrid.textContent = '';
+        shuffled(Object.keys(GIFT_KINDS)).forEach((kind, i) => {
+          let gift = createGift(kind, colors[i]);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'item-tile';
+          btn.title = GIFT_KINDS[kind].name;
+          btn.setAttribute('aria-label', 'Подарок: ' + GIFT_KINDS[kind].name);
+          const cv = document.createElement('canvas');
+          btn.appendChild(cv);
+          const redraw = () => drawPreview(cv, (c) => drawGift(c, gift, 1));
+          redraw();
+          bindItemTile(btn, {
+            kind: 'gift',
+            hint: 'Нажмите на островок, куда поставить подарок',
+            make: () => Object.assign({}, gift),
+            placed: () => {
+              // Следующий такой же подарок будет в новой обёртке
+              gift = createGift(kind, GIFT_COLORS[Math.floor(Math.random() * GIFT_COLORS.length)]);
+              redraw();
+            }
+          });
+          giftGrid.appendChild(btn);
+        });
+
+        drawPreview(treePreview, (c) => drawTree(c, createTree(), 50));
+        drawPreview(garlandPreview, (c) => {
+          const g = { points: [], bulbs: [] };
+          for (let i = 0; i <= 12; i++) {
+            const u = i / 12;
+            g.points.push({ x: u - 0.5, y: -0.62 + Math.sin(u * Math.PI) * 0.26 });
+            if (i % 2 === 0) g.bulbs.push(g.points[i]);
+          }
+          c.scale(50, 50);
+          drawGarland(c, g);
+        });
+        syncItemsMenu();
+
+        refreshWearMenu();
+        closeMainMenu();
+        toastEl.classList.remove('visible'); // Подсказка не должна закрывать меню
+        itemsMenu.hidden = false;
+        btnItems.setAttribute('aria-expanded', 'true');
+      }
+
+      function closeItemsMenu() {
+        itemsMenu.hidden = true;
+        btnItems.setAttribute('aria-expanded', 'false');
+      }
+
+      function closeMainMenu() {
+        mainMenu.hidden = true;
+        btnMenu.setAttribute('aria-expanded', 'false');
+      }
+
+      btnMenu.addEventListener('click', () => {
+        if (!mainMenu.hidden) {
+          closeMainMenu();
+          return;
+        }
+        closeItemsMenu();
+        toastEl.classList.remove('visible'); // Подсказка не должна закрывать меню
+        mainMenu.hidden = false;
+        btnMenu.setAttribute('aria-expanded', 'true');
+      });
+
+      btnItems.addEventListener('click', () => {
+        if (tool) setTool(null);
+        else if (itemsMenu.hidden) openItemsMenu();
+        else closeItemsMenu();
+      });
+
+      bindItemTile(pickTree, {
+        kind: 'tree',
+        hint: 'Нажмите на островок, куда поставить ёлку',
+        make: createTree
+      });
+
+      pickGarland.addEventListener('click', () => {
+        if (!getTree()) {
+          showToast('Сначала поставьте ёлку');
+          return;
+        }
+        closePanelIfCovering();
+        setTool({ kind: 'garland' }, pickGarland);
+        showToast('Рисуйте гирлянду прямо по ёлке');
+      });
+
+      garlandClear.addEventListener('click', () => {
+        const tree = getTree();
+        if (tree) tree.garlands = [];
+        closePanelIfCovering();
+        showToast('Гирлянда снята');
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (tool && !pointer.stroke) {
+          setTool(null);
+          endMenuDrag();
+        } else if (!itemsMenu.hidden) {
+          closeItemsMenu();
+          btnItems.focus();
+        } else if (!mainMenu.hidden) {
+          closeMainMenu();
+          btnMenu.focus();
+        }
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        const [panel, button, close] = !mainMenu.hidden
+          ? [mainMenu, btnMenu, closeMainMenu]
+          : [itemsMenu, btnItems, closeItemsMenu];
+        if (panel.hidden || panel.contains(e.target) || button.contains(e.target)) return;
+        // Панель предметов сбоку не мешает: сцена работает и при открытой панели
+        if (panel === itemsMenu && isPanelDocked()) return;
+        close();
+        // Клик мимо меню только закрывает его и не трогает сцену
+        if (e.target === canvas) e.stopPropagation();
+      }, true);
+
+      // ============================================================
+      // 8в. Наряд снеговика: шапка, шарф, морковка, ветки и уголёк
+      // ============================================================
+      const KNIT_COLORS = [
+        ['#b5402f', '#f0dcb4'], ['#2f6e78', '#efe3cc'], ['#c98a2e', '#6b2c2a'],
+        ['#6d3f6b', '#ecc6a0'], ['#2f6e55', '#f0dcb4'], ['#3b5f94', '#f1cf7a']
+      ];
+      const WEAR_REACH = 28; // На каком расстоянии от шара вещь уже надевается
+      let knitColors = null; // Шапка и шарф всегда из одного комплекта
+
+      function rollKnitColors() {
+        knitColors = KNIT_COLORS[Math.floor(Math.random() * KNIT_COLORS.length)];
+      }
+      rollKnitColors();
+
+      function createWear(kind) {
+        return {
+          type: 'wear', kind, colors: knitColors,
+          size: 20,    // Радиус шара, под который вещь отмасштабирована
+          ball: null,  // Шар, на который надета
+          spotU: 0,    // Место крепления морковки и ветки в долях радиуса
+          spotV: 0,
+          x: 0, y: 0, vx: 0, vy: 0, state: 'resting'
+        };
+      }
+
+      function branchSide(wear) {
+        return wear.kind === 'branchL' ? -1 : 1;
+      }
+
+      function branchLength(size) {
+        return Math.max(30, Math.min(64, size * 1.9));
+      }
+
+      function getTopBall(ball) {
+        return snowballs.find(
+          (b) => b.support === ball && Math.abs(b.attachGoal + Math.PI / 2) < STACK_TOP_ZONE
+        );
+      }
+
+      /** Место вещи на шаре: шапка на макушке, шарф на шее, ветка сбоку */
+      function wearPose(kind, ball, spotV, spotU = 0) {
+        if (kind === 'carrot') return { x: ball.x + spotU * ball.r, y: ball.y + spotV * ball.r };
+        if (kind === 'hat') return { x: ball.x, y: ball.y - ball.r * 0.62 };
+        if (kind === 'scarf') return { x: ball.x, y: ball.y + ball.r * 0.72 };
+        const side = kind === 'branchL' ? -1 : 1;
+        return {
+          x: ball.x + side * Math.sqrt(1 - spotV * spotV) * ball.r * 0.82,
+          y: ball.y + spotV * ball.r
+        };
+      }
+
+      /** Какому шару достанется вещь в точке (x, y). Возвращает { ball, spotU, spotV } или null */
+      function findWearSpot(kind, x, y) {
+        let ball = null;
+        let bestEdge = WEAR_REACH;
+        for (const b of snowballs) {
+          if (b.mode === 'falling') continue;
+          const edge = Math.hypot(x - b.x, y - b.y) - b.r;
+          if (edge <= bestEdge) {
+            ball = b;
+            bestEdge = edge;
+          }
+        }
+        if (!ball) return null;
+
+        if (kind === 'hat') {
+          // Шапка всегда оказывается на самом верхнем шаре
+          for (let top = getTopBall(ball); top; top = getTopBall(ball)) ball = top;
+        } else if (kind === 'scarf') {
+          // Шарф ложится на ближайшую «шею» — стык двух шаров
+          const root = getStackRoot(ball);
+          let bestDist = Infinity;
+          for (const b of snowballs) {
+            if (!b.support || getStackRoot(b) !== root || getTopBall(b.support) !== b) continue;
+            const neck = wearPose('scarf', b, 0);
+            const d = Math.hypot(x - neck.x, y - neck.y);
+            if (d < bestDist) {
+              bestDist = d;
+              ball = b;
+            }
+          }
+        }
+        if (kind === 'carrot') {
+          // Нос остаётся точно там, куда нажали, но не съезжает за край шара
+          const u = (x - ball.x) / ball.r;
+          const v = (y - ball.y) / ball.r;
+          const k = Math.min(1, 0.7 / Math.max(0.001, Math.hypot(u, v)));
+          return { ball, spotU: u * k, spotV: v * k };
+        }
+        return { ball, spotU: 0, spotV: Math.max(-0.7, Math.min(0.55, (y - ball.y) / ball.r)) };
+      }
+
+      function putOnWear(wear, spot) {
+        // Прежняя такая же вещь на этом шаре спадает
+        for (const it of items) {
+          if (it !== wear && it.ball === spot.ball && it.kind === wear.kind) dropWear(it);
+        }
+        wear.ball = spot.ball;
+        wear.spotU = spot.spotU;
+        wear.spotV = spot.spotV;
+        wear.state = 'worn';
+        wear.vy = 0;
+        if (!items.includes(wear)) items.push(wear);
+        updateWear(wear);
+        spawnSnowPuffs(wear.x, wear.y, 5, 36, 0, -16);
+        playSnowCrunch(0.3);
+      }
+
+      function dropWear(wear) {
+        wear.ball = null;
+        // Отлетает в сторону, чтобы лечь рядом со снеговиком, а не за ним
+        const side = wear.kind === 'scarf' || wear.kind === 'branchL' ? -1 : 1;
+        wear.vx = side * (120 + Math.random() * 60);
+        wear.vy = -90;
+        wear.state = 'falling';
+        // Шар улетел с островка — вещь улетает следом
+        if (!isOverIslandX(wear.x) || wear.y > island.top + 40) wear.leaving = true;
+      }
+
+      function updateWear(wear) {
+        if (!snowballs.includes(wear.ball)) {
+          dropWear(wear);
+          return;
+        }
+        const pose = wearPose(wear.kind, wear.ball, wear.spotV, wear.spotU);
+        wear.x = pose.x;
+        wear.y = pose.y;
+        wear.size = wear.ball.r;
+      }
+
+      function hitTestWear(x, y) {
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          if (it.type !== 'wear' || it.leaving) continue;
+          const s = Math.max(12, it.size);
+          const dx = x - it.x;
+          const dy = y - it.y;
+          if (it.kind === 'carrot') {
+            if (dx >= -5 && dx <= s * 0.85 + 3 && Math.abs(dy - s * 0.06) <= Math.max(6, s * 0.2)) return it;
+          } else if (it.kind === 'hat') {
+            if (Math.abs(dx) <= s * 0.9 && dy <= s * 0.12 && dy >= -s * 1.2) return it;
+          } else if (it.kind === 'scarf') {
+            if (Math.abs(dx) <= s * 0.85 && Math.abs(dy - s * 0.1) <= s * 0.3) return it;
+            if (it.state === 'worn' && dx >= s * 0.2 && dx <= s * 0.7 && dy > 0 && dy <= s * 1.1) return it;
+          } else {
+            const len = branchLength(it.size);
+            const side = branchSide(it);
+            if (it.state !== 'worn') {
+              if (Math.abs(dx) <= len * 0.55 && Math.abs(dy) <= 11) return it;
+              continue;
+            }
+            // Расстояние до отрезка «основание — кончик», кроме части внутри шара
+            const tx = side * len;
+            const ty = -0.42 * len;
+            const t = Math.max(0.15, Math.min(1, (dx * tx + dy * ty) / (tx * tx + ty * ty)));
+            if (Math.hypot(dx - tx * t, dy - ty * t) <= 9) return it;
+          }
+        }
+        return null;
+      }
+
+      // ---------- Уголёк ----------
+      function addCoalPiece(x, y) {
+        // Рисуем на самом переднем шаре под указателем
+        for (let i = snowballs.length - 1; i >= 0; i--) {
+          const b = snowballs[i];
+          if (b.mode === 'falling') continue;
+          const u = (x - b.x) / b.r;
+          const v = (y - b.y) / b.r;
+          if (Math.hypot(u, v) > 0.92) continue;
+          if (b.coal.length >= 160) return null;
+          const piece = {
+            u, v,
+            size: 0.085,
+            verts: Array.from({ length: 6 }, (_, k) => {
+              const a = (k / 6) * Math.PI * 2;
+              const r = 0.8 + Math.random() * 0.4;
+              return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+            })
+          };
+          b.coal.push(piece);
+          return { ball: b, piece };
+        }
+        return null;
+      }
+
+      function startCoal(x, y) {
+        const first = addCoalPiece(x, y);
+        if (!first) {
+          showToast('Рисуйте угольком на снежном шаре');
+          return false;
+        }
+        pointer.stroke = { coal: true, first, count: 1, x, y, gap: Math.max(3.2, first.ball.r * 0.2) };
+        return true;
+      }
+
+      function addCoalPoint(x, y) {
+        const st = pointer.stroke;
+        let d = Math.hypot(x - st.x, y - st.y);
+        while (d >= st.gap) {
+          st.x += ((x - st.x) / d) * st.gap;
+          st.y += ((y - st.y) / d) * st.gap;
+          if (addCoalPiece(st.x, st.y)) st.count++;
+          d = Math.hypot(x - st.x, y - st.y);
+        }
+      }
+
+      /** Ближайший к точке уголёк — именно его сотрёт ластик */
+      function findCoalPiece(x, y) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const ball of snowballs) {
+          if (ball.mode === 'falling') continue;
+          for (const piece of ball.coal) {
+            const d = Math.hypot(x - ball.x - piece.u * ball.r, y - ball.y - piece.v * ball.r);
+            if (d <= piece.size * ball.r + 5 && d < bestDist) {
+              best = { ball, piece };
+              bestDist = d;
+            }
+          }
+        }
+        return best;
+      }
+
+      function eraseCoalAt(x, y) {
+        const hit = findCoalPiece(x, y);
+        if (!hit) return;
+        hit.ball.coal = hit.ball.coal.filter((p) => p !== hit.piece);
+        spawnSnowPuffs(x, y, 2, 22, 0, -10);
+      }
+
+      function eraseCoalAlong(x, y) {
+        const st = pointer.stroke;
+        const d = Math.hypot(x - st.x, y - st.y);
+        const steps = Math.floor(d / 3);
+        for (let i = 1; i <= steps; i++) {
+          eraseCoalAt(st.x + ((x - st.x) * i) / steps, st.y + ((y - st.y) * i) / steps);
+        }
+        if (steps > 0) {
+          st.x = x;
+          st.y = y;
+        }
+      }
+
+      /** Кружок вокруг уголька, который сейчас будет стёрт */
+      function drawEraserTarget() {
+        if (!tool || tool.kind !== 'erase' || !hover || pointer.stroke) return;
+        const hit = findCoalPiece(hover.x, hover.y);
+        if (!hit) return;
+        const { ball, piece } = hit;
+        ctx.save();
+        ctx.strokeStyle = '#d9532c';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(ball.x + piece.u * ball.r, ball.y + piece.v * ball.r, piece.size * ball.r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function startStroke(x, y) {
+        if (tool.kind === 'erase') {
+          pointer.stroke = { erase: true, x, y };
+          eraseCoalAt(x, y);
+          return true;
+        }
+        return tool.kind === 'coal' ? startCoal(x, y) : startGarland(x, y);
+      }
+
+      function addStrokePoint(x, y) {
+        if (pointer.stroke.erase) eraseCoalAlong(x, y);
+        else if (pointer.stroke.coal) addCoalPoint(x, y);
+        else addGarlandPoint(x, y);
+      }
+
+      function finishStroke() {
+        if (pointer.stroke.erase) {
+          // Стирать больше нечего — ластик выключается сам
+          if (!snowballs.some((b) => b.coal.length > 0)) {
+            setTool(null);
+            showToast('Угольков больше нет');
+          }
+        } else if (!pointer.stroke.coal) finishGarland();
+        // Одиночное нажатие — крупный уголёк: глаз, нос или пуговица
+        else if (pointer.stroke.count === 1) pointer.stroke.first.piece.size = 0.14;
+      }
+
+      // ---------- Отрисовка ----------
+      function drawCoalPiece(c, x, y, size, verts) {
+        c.beginPath();
+        verts.forEach((p, i) => (i ? c.lineTo(x + p.x * size, y + p.y * size) : c.moveTo(x + p.x * size, y + p.y * size)));
+        c.closePath();
+        c.fillStyle = '#1f1d22';
+        c.fill();
+        c.fillStyle = 'rgba(190, 196, 210, 0.42)';
+        c.beginPath();
+        c.moveTo(x - size * 0.6, y - size * 0.1);
+        c.lineTo(x - size * 0.1, y - size * 0.65);
+        c.lineTo(x + size * 0.1, y - size * 0.15);
+        c.closePath();
+        c.fill();
+      }
+
+      function drawCoal(ball) {
+        for (const p of ball.coal) {
+          drawCoalPiece(ctx, ball.x + p.u * ball.r, ball.y + p.v * ball.r, Math.max(1.3, p.size * ball.r), p.verts);
+        }
+      }
+
+      /** Вязаное полотно: заливка, полосы и ряды петель-галочек внутри контура */
+      function fillKnit(c, path, box, base, stripe, stripes) {
+        const [x0, y0, x1, y1] = box;
+        c.save();
+        c.fillStyle = base;
+        c.fill(path);
+        c.clip(path);
+        c.fillStyle = stripe;
+        for (const [sy, sh] of stripes) c.fillRect(x0, sy, x1 - x0, sh);
+
+        c.beginPath();
+        for (let y = y0; y < y1 + 0.12; y += 0.12) {
+          for (let x = x0; x < x1; x += 0.15) {
+            c.moveTo(x, y - 0.06);
+            c.lineTo(x + 0.075, y + 0.03);
+            c.lineTo(x + 0.15, y - 0.06);
+          }
+        }
+        c.strokeStyle = 'rgba(20, 12, 16, 0.24)';
+        c.lineWidth = 0.032;
+        c.stroke();
+
+        const vol = c.createLinearGradient(x0, 0, x1, 0);
+        vol.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+        vol.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+        vol.addColorStop(1, 'rgba(14, 10, 20, 0.34)');
+        c.fillStyle = vol;
+        c.fillRect(x0, y0 - 0.2, x1 - x0, y1 - y0 + 0.4);
+        c.restore();
+      }
+
+      function drawHat(c, colors) {
+        const [base, accent] = colors;
+        const dome = new Path2D();
+        dome.moveTo(-0.8, -0.1);
+        dome.bezierCurveTo(-0.86, -1.12, 0.86, -1.12, 0.8, -0.1);
+        dome.closePath();
+        fillKnit(c, dome, [-0.88, -0.95, 0.88, 0], base, accent, [[-0.56, 0.13]]);
+
+        // Отворот резинкой
+        const cuff = new Path2D();
+        cuff.moveTo(-0.88, -0.24);
+        cuff.quadraticCurveTo(0, -0.1, 0.88, -0.24);
+        cuff.quadraticCurveTo(0.95, -0.05, 0.86, 0.08);
+        cuff.quadraticCurveTo(0, 0.24, -0.86, 0.08);
+        cuff.quadraticCurveTo(-0.95, -0.05, -0.88, -0.24);
+        cuff.closePath();
+        c.fillStyle = accent;
+        c.fill(cuff);
+        c.save();
+        c.clip(cuff);
+        c.strokeStyle = 'rgba(20, 12, 16, 0.24)';
+        c.lineWidth = 0.035;
+        c.beginPath();
+        for (let x = -0.84; x < 0.9; x += 0.14) {
+          c.moveTo(x, -0.3);
+          c.lineTo(x, 0.3);
+        }
+        c.stroke();
+        c.restore();
+
+        // Помпон
+        c.fillStyle = accent;
+        c.beginPath();
+        for (let i = 0; i <= 26; i++) {
+          const a = (i / 26) * Math.PI * 2;
+          const r = i % 2 ? 0.2 : 0.26;
+          c.lineTo(Math.cos(a) * r, -0.97 + Math.sin(a) * r);
+        }
+        c.closePath();
+        c.fill();
+        c.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        c.beginPath();
+        c.arc(-0.06, -1.03, 0.1, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      function drawScarf(c, colors, lying) {
+        const [base, accent] = colors;
+        // Свободный конец с бахромой: висит на снеговике, лежит на снегу
+        c.save();
+        c.translate(0.4, 0.12);
+        c.rotate(lying ? -1.4 : -0.1);
+        c.strokeStyle = accent;
+        c.lineWidth = 0.05;
+        c.beginPath();
+        for (let x = -0.15; x <= 0.16; x += 0.075) {
+          c.moveTo(x, 0.86);
+          c.lineTo(x * 1.1, 1.04);
+        }
+        c.stroke();
+        const tail = new Path2D();
+        tail.moveTo(-0.17, 0);
+        tail.lineTo(0.17, 0);
+        tail.lineTo(0.19, 0.88);
+        tail.lineTo(-0.19, 0.88);
+        tail.closePath();
+        fillKnit(c, tail, [-0.2, 0, 0.2, 0.9], base, accent, [[0.42, 0.12], [0.66, 0.12]]);
+        c.restore();
+
+        // Виток вокруг шеи
+        const band = new Path2D();
+        band.moveTo(-0.8, -0.2);
+        band.quadraticCurveTo(0, 0.12, 0.8, -0.2);
+        band.quadraticCurveTo(0.92, -0.02, 0.8, 0.13);
+        band.quadraticCurveTo(0, 0.48, -0.8, 0.13);
+        band.quadraticCurveTo(-0.92, -0.02, -0.8, -0.2);
+        band.closePath();
+        fillKnit(c, band, [-0.9, -0.2, 0.9, 0.36], base, accent, []);
+
+        // Узел
+        const knot = new Path2D();
+        knot.roundRect(0.18, -0.08, 0.44, 0.38, 0.12);
+        fillKnit(c, knot, [0.18, -0.08, 0.62, 0.3], base, accent, []);
+      }
+
+      /** Морковка: толстый конец в (0, 0), кончик смотрит вправо */
+      function drawCarrot(c) {
+        const body = new Path2D();
+        body.moveTo(0, -0.15);
+        body.quadraticCurveTo(0.42, -0.12, 0.84, 0.1);
+        body.quadraticCurveTo(0.4, 0.19, 0, 0.15);
+        body.quadraticCurveTo(-0.12, 0, 0, -0.15);
+        body.closePath();
+        const grad = c.createLinearGradient(0, -0.15, 0, 0.18);
+        grad.addColorStop(0, '#f79a45');
+        grad.addColorStop(0.55, '#e5762a');
+        grad.addColorStop(1, '#b4511c');
+        c.fillStyle = grad;
+        c.fill(body);
+        c.strokeStyle = 'rgba(110, 44, 12, 0.5)';
+        c.lineWidth = 0.028;
+        c.lineCap = 'round';
+        c.beginPath();
+        for (const [x, y, h] of [[0.12, -0.12, 0.11], [0.27, 0.13, -0.1], [0.42, -0.07, 0.08], [0.56, 0.11, -0.06]]) {
+          c.moveTo(x, y);
+          c.quadraticCurveTo(x + 0.03, y + h * 0.5, x + 0.01, y + h);
+        }
+        c.stroke();
+      }
+
+      /** Ветка единичной длины от (0, 0) наружу: side = -1 влево, 1 вправо */
+      function drawBranch(c, side) {
+        c.save();
+        c.scale(side, 1);
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        const strokes = [
+          [0.085, [0, 0, 0.3, -0.05, 0.55, -0.2]],
+          [0.06, [0.55, -0.2, 0.78, -0.34, 1, -0.42]],
+          [0.045, [0.5, -0.17, 0.56, -0.36, 0.7, -0.56]],
+          [0.04, [0.76, -0.32, 0.86, -0.46, 0.88, -0.64]],
+          [0.04, [0.72, -0.3, 0.9, -0.26, 1.04, -0.18]]
+        ];
+        for (const [color, dy, k] of [['#5c4030', 0.012, 1], ['#94694a', -0.012, 0.6]]) {
+          c.strokeStyle = color;
+          for (const [w, p] of strokes) {
+            c.lineWidth = w * k;
+            c.beginPath();
+            c.moveTo(p[0], p[1] + dy);
+            c.quadraticCurveTo(p[2], p[3] + dy, p[4], p[5] + dy);
+            c.stroke();
+          }
+        }
+        c.restore();
+      }
+
+      function drawWear(c, wear, x, y, size, onBall, alpha = 1) {
+        c.save();
+        c.globalAlpha = alpha;
+        c.translate(x, y);
+        if (wear.kind === 'carrot') {
+          c.scale(size, size);
+          drawCarrot(c);
+        } else if (wear.kind === 'hat' || wear.kind === 'scarf') {
+          c.scale(size, size);
+          if (wear.kind === 'hat') drawHat(c, wear.colors);
+          else drawScarf(c, wear.colors, !onBall);
+        } else {
+          const side = branchSide(wear);
+          const len = branchLength(size);
+          if (!onBall) {
+            // На снегу ветка лежит плашмя, серединой в точке предмета
+            c.translate(-side * len * 0.5, 0);
+            c.rotate(side * 0.38);
+          }
+          c.scale(len, len);
+          drawBranch(c, side);
+        }
+        c.restore();
+      }
+
+      function drawWornBranches(ball) {
+        for (const it of items) {
+          if (it.ball === ball && (it.kind === 'branchL' || it.kind === 'branchR')) {
+            drawWear(ctx, it, it.x, it.y, it.size, true);
+          }
+        }
+      }
+
+      /** Всё, что рисуется поверх шаров: морковка, шарф, шапка, вещь в руке и примерка */
+      function drawWearOverBalls() {
+        for (const kind of ['carrot', 'scarf', 'hat']) {
+          for (const it of items) {
+            if (it.ball && it.kind === kind) drawWear(ctx, it, it.x, it.y, it.size, true);
+          }
+        }
+        const carried = tool && tool.drag ? tool.item : pointer.item;
+        const held = carried && carried.type === 'wear' ? carried : null;
+        if (held) drawWear(ctx, held, held.x, held.y, held.size, true, 0.75);
+
+        const trying = tool && tool.item && tool.item.type === 'wear' && hover ? tool.item : null;
+        if (!held && !trying) return;
+        const wear = held || trying;
+        const at = held || hover;
+        const spot = findWearSpot(wear.kind, at.x, at.y);
+        if (spot) {
+          const pose = wearPose(wear.kind, spot.ball, spot.spotV, spot.spotU);
+          drawWear(ctx, wear, pose.x, pose.y, spot.ball.r, true, 0.55);
+        } else if (trying) {
+          drawWear(ctx, wear, at.x, at.y, wear.size, true, 0.55);
+        }
+      }
+
+      // ---------- Меню ----------
+      function setupWearMenu() {
+        const pick = (button, kind, hint) =>
+          bindItemTile(button, { kind, hint, make: () => createWear(kind) });
+        pick(pickHat, 'hat', 'Нажмите на снеговика, чтобы надеть шапку');
+        pick(pickScarf, 'scarf', 'Нажмите на снеговика, чтобы повязать шарф');
+        pick(pickCarrot, 'carrot', 'Нажмите туда, где будет нос');
+        pick(pickBranchL, 'branchL', 'Нажмите на шар, куда вставить левую ветку');
+        pick(pickBranchR, 'branchR', 'Нажмите на шар, куда вставить правую ветку');
+
+        pickCoal.addEventListener('click', () => {
+          closePanelIfCovering();
+          setTool({ kind: 'coal' }, pickCoal);
+          showToast('Нажатие — глаз или пуговица, линия — рот');
+        });
+        coalErase.addEventListener('click', () => {
+          closePanelIfCovering();
+          setTool({ kind: 'erase' }, coalErase);
+          showToast('Нажимайте на угольки, которые нужно стереть');
+        });
+      }
+      setupWearMenu();
+
+      function refreshWearMenu() {
+        const preview = (cv, kind, x, y, size) =>
+          drawPreview(cv, (c) => drawWear(c, createWear(kind), x, y, size, true));
+        preview(hatPreview, 'hat', 0, -10, 23);
+        preview(scarfPreview, 'scarf', -2, -36, 25);
+        preview(carrotPreview, 'carrot', -17, -27, 44);
+        preview(branchLPreview, 'branchL', 22, -12, 24);
+        preview(branchRPreview, 'branchR', -22, -12, 24);
+        const lump = [[1, 0.1], [0.5, 0.9], [-0.4, 0.95], [-1, 0.2], [-0.6, -0.75], [0.4, -0.9]]
+          .map(([x, y]) => ({ x, y }));
+        drawPreview(coalPreview, (c) => {
+          // Уголь тёмный, поэтому показываем его на снегу
+          c.fillStyle = '#eeede8';
+          c.beginPath();
+          c.arc(0, -25, 22, 0, Math.PI * 2);
+          c.fill();
+          drawCoalPiece(c, -8, -31, 3.4, lump);
+          drawCoalPiece(c, 8, -31, 3.4, lump);
+          for (let i = -2; i <= 2; i++) drawCoalPiece(c, i * 5, -15 - i * i * 1.1, 2.1, lump);
+        });
+      }
+
+      // ============================================================
+      // 8г. Секретный фейерверк
+      // ============================================================
+      const FIREWORK_DURATION = 10;    // Секунд от нажатия до последней искры
+      const FIREWORK_LAST_LAUNCH = 7.7; // Позже ракеты не взлетают, чтобы залп успел догореть
+      const ROCKET_FLIGHT = 0.8;
+      const SECRET_SNOWMAN_BALLS = 3;
+      const SECRET_GIFTS = 3;
+
+      /** Условие секрета: снеговик из 3+ шаров, ёлка с гирляндой и 3 подарка */
+      function isSecretUnlocked() {
+        const tree = getTree();
+        if (!tree) return false;
+        // Недорисованная гирлянда пока не считается
+        const drawn = pointer.stroke ? pointer.stroke.garland : null;
+        if (!tree.garlands.some((g) => g !== drawn)) return false;
+        if (items.filter((it) => it.type === 'gift' && !it.leaving).length < SECRET_GIFTS) return false;
+
+        const sizes = new Map();
+        for (const b of snowballs) {
+          const root = getStackRoot(b);
+          if (root.mode === 'falling') continue;
+          const size = (sizes.get(root) || 0) + 1;
+          if (size >= SECRET_SNOWMAN_BALLS) return true;
+          sizes.set(root, size);
+        }
+        return false;
+      }
+
+      function updateFireworkButton() {
+        const visible = !!firework || isSecretUnlocked();
+        if (btnFirework.hidden === visible) {
+          btnFirework.hidden = !visible;
+          if (visible) showToast('Секрет открыт: фейерверк!');
+        }
+        btnFirework.disabled = !!firework;
+      }
+
+      function launchRocket() {
+        const x = viewportW * (0.1 + Math.random() * 0.8);
+        firework.rockets.push({
+          x0: x + (Math.random() - 0.5) * 90,
+          x1: x,
+          y0: viewportH + 10,
+          y1: viewportH * (0.1 + Math.random() * 0.3),
+          age: 0,
+          color: BULB_COLORS[Math.floor(Math.random() * BULB_COLORS.length)]
+        });
+      }
+
+      function burstRocket(rocket) {
+        const size = Math.max(0.65, Math.min(1.1, viewportW / 1000));
+        const ring = Math.random() < 0.3; // Иногда искры летят ровным кольцом
+        const second = Math.random() < 0.5
+          ? rocket.color
+          : BULB_COLORS[Math.floor(Math.random() * BULB_COLORS.length)];
+        const count = ring ? 44 : 72;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2 + Math.random() * 0.1;
+          const speed = (ring ? 250 : 60 + Math.sqrt(Math.random()) * 270) * size;
+          firework.sparks.push({
+            x: rocket.x1,
+            y: rocket.y1,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            life: 0,
+            maxLife: 0.95 + Math.random() * 0.5,
+            color: i % 3 === 0 ? second : rocket.color,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+        playFireworkBoom();
+      }
+
+      function updateFirework(dt) {
+        if (firework) {
+          const fw = firework;
+          fw.time += dt;
+          if (fw.time >= fw.nextLaunch && fw.time <= FIREWORK_LAST_LAUNCH) {
+            launchRocket();
+            // Ближе к концу ракеты взлетают чаще
+            const finale = fw.time > FIREWORK_LAST_LAUNCH - 1.2;
+            fw.nextLaunch = fw.time + (finale ? 0.16 : 0.32 + Math.random() * 0.3);
+          }
+          fw.rockets = fw.rockets.filter((rocket) => {
+            rocket.age += dt;
+            if (rocket.age < ROCKET_FLIGHT) return true;
+            burstRocket(rocket);
+            return false;
+          });
+          const drag = Math.pow(0.16, dt);
+          for (const sp of fw.sparks) {
+            sp.life += dt;
+            sp.vx *= drag;
+            sp.vy = sp.vy * drag + 95 * dt;
+            sp.x += sp.vx * dt;
+            sp.y += sp.vy * dt;
+          }
+          fw.sparks = fw.sparks.filter((sp) => sp.life < sp.maxLife);
+          if (fw.time >= FIREWORK_DURATION) firework = null;
+        }
+        updateFireworkButton();
+      }
+
+      function drawFirework() {
+        if (!firework) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (const rocket of firework.rockets) {
+          const at = (age) => {
+            const t = Math.max(0, age / ROCKET_FLIGHT);
+            const e = 1 - (1 - t) * (1 - t);
+            return [rocket.x0 + (rocket.x1 - rocket.x0) * t, rocket.y0 + (rocket.y1 - rocket.y0) * e];
+          };
+          const [x, y] = at(rocket.age);
+          const [tx, ty] = at(rocket.age - 0.09);
+          ctx.strokeStyle = rocket.color;
+          ctx.globalAlpha = 0.6;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+        for (const sp of firework.sparks) {
+          const left = 1 - sp.life / sp.maxLife;
+          const twinkle = left < 0.45 ? 0.65 + 0.35 * Math.sin(sp.life * 32 + sp.phase) : 1;
+          ctx.strokeStyle = sp.color;
+          ctx.globalAlpha = Math.min(1, left * 1.5) * twinkle;
+          ctx.lineWidth = 0.8 + 1.7 * left;
+          ctx.beginPath();
+          ctx.moveTo(sp.x - sp.vx * 0.055, sp.y - sp.vy * 0.055);
+          ctx.lineTo(sp.x, sp.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /** Глухой далёкий хлопок салюта */
+      function playFireworkBoom() {
+        const ac = ensureAudio();
+        if (!ac || !noiseBuffer) return;
+        try {
+          const t = ac.currentTime;
+          const src = ac.createBufferSource();
+          src.buffer = noiseBuffer;
+          const filter = ac.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(900 + Math.random() * 500, t);
+          filter.frequency.exponentialRampToValueAtTime(90, t + 0.42);
+          const gain = ac.createGain();
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(0.13, t + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ac.destination);
+          src.start(t);
+        } catch (err) {
+          // Игнорируем ограничения автовоспроизведения
+        }
+      }
+
+      btnFirework.addEventListener('click', () => {
+        if (firework || !isSecretUnlocked()) return;
+        ensureAudio();
+        closeItemsMenu();
+        firework = { time: 0, nextLaunch: 0, rockets: [], sparks: [] };
+        updateFireworkButton();
+      });
+
+      // ============================================================
+      // 9. Обработчики ввода (мышь и касания через Pointer Events)
+      // ============================================================
+      function hitTestSnowball(x, y) {
+        // Берём шар, к которому указатель ближе всего (важно для снеговика)
+        let best = null;
+        let bestEdge = Infinity;
+        for (let i = snowballs.length - 1; i >= 0; i--) {
+          const b = snowballs[i];
+          if (b.mode === 'falling') continue;
+          const pad = Math.max(10, b.r * 0.35);
+          const edge = Math.hypot(x - b.x, y - b.y) - b.r;
+          if (edge <= pad && edge < bestEdge) {
+            best = b;
+            bestEdge = edge;
+          }
+        }
+        return best;
+      }
+
+      function isOverDriftBand(x, y) {
+        const inX = x >= island.left - DRIFT_OVERHANG - 12 && x <= island.right + DRIFT_OVERHANG + 12;
+        if (!inX) return false;
+        const surfY = island.top - getDriftHeightAtX(x);
+        return y >= surfY - 28 && y <= island.top + 30;
+      }
+
+      function releasePointer() {
+        pointer.active = false;
+        pointer.id = null;
+        pointer.targetBall = null;
+        pointer.startedOnExisting = false;
+        pointer.item = null;
+        pointer.stroke = null;
+        canvas.style.cursor = tool ? 'crosshair' : 'default';
+      }
+
+      function onPointerDown(e) {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        if (pointer.active) return;
+
+        // Разблокируем аудио при первом жесте
+        ensureAudio();
+
+        const x = e.clientX;
+        const y = e.clientY;
+        const now = performance.now();
+
+        // Ставим выбранный в меню предмет
+        if (tool && tool.item) {
+          if (!tool.drag && !placeToolItem(x, y)) showToast('Нажмите над островком');
+          return;
+        }
+
+        const drawing = !!tool; // Остались только режимы рисования: гирлянда, уголёк и ластик
+        if (drawing && !startStroke(x, y)) return;
+
+        let existing = drawing ? null : hitTestSnowball(x, y);
+        let item = null;
+        if (!drawing) item = hitTestWear(x, y);
+        if (item) {
+          existing = null;
+        } else if (!drawing) {
+          const gift = hitTestItem(x, y, 'gift');
+          // Подарок важнее шара, если указатель не прямо на шаре
+          if (gift && !(existing && Math.hypot(x - existing.x, y - existing.y) <= existing.r)) {
+            existing = null;
+            item = gift;
+          }
+        }
+        const onDrift = !drawing && isOverDriftBand(x, y);
+        if (!drawing && !existing && !item && !onDrift) item = hitTestItem(x, y, 'tree');
+
+        if (!drawing && !existing && !item && !onDrift) {
+          return;
+        }
+
+        pointer.active = true;
+        pointer.id = e.pointerId;
+        pointer.x = x;
+        pointer.y = y;
+        pointer.prevX = x;
+        pointer.prevY = y;
+        pointer.vx = 0;
+        pointer.vy = 0;
+        pointer.startX = x;
+        pointer.startY = y;
+        pointer.startTime = now;
+        pointer.lastMoveTime = now;
+        pointer.movedDist = 0;
+
+        if (canvas.setPointerCapture) {
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch (err) {
+            // Безопасно игнорируем
+          }
+        }
+
+        if (drawing) {
+          return;
+        } else if (item) {
+          pointer.item = item;
+          pointer.grabDx = item.x - x;
+          pointer.grabDy = item.y - y;
+          item.state = 'held';
+          item.ball = null;
+          canvas.style.cursor = 'grabbing';
+        } else if (existing) {
+          pointer.targetBall = existing;
+          pointer.startedOnExisting = true;
+          // Шар со снеговика сразу оказывается в руке, а лежащий на сугробе — катится
+          existing.mode = existing.support ? 'held' : 'rolling';
+          existing.support = null;
+          existing.thrown = false;
+          existing.softLanding = false;
+          existing.allowSurfaceShatter = false;
+          existing.hasClearedSurface = false;
+          existing.vx = 0;
+          existing.vy = 0;
+          canvas.style.cursor = 'grabbing';
+        } else {
+          // Начинаем лепить новый снежок из сугроба
+          const scooped = scoopSnowAt(x, 12);
+          const initR = Math.min(SNOWBALL_MAX_R, SNOWBALL_MIN_R + Math.sqrt(Math.max(0, scooped)) * 0.45);
+          const ball = createSnowball(x, initR, 'rolling');
+          snowballs.push(ball);
+          pointer.targetBall = ball;
+          pointer.startedOnExisting = false;
+          spawnSnowPuffs(x, island.top - getDriftHeightAtX(x), 7, 55, 0, -35);
+          playSnowCrunch(0.35);
+          canvas.style.cursor = 'grabbing';
+        }
+      }
+
+      function onPointerMove(e) {
+        const x = e.clientX;
+        const y = e.clientY;
+
+        if (!pointer.active) {
+          if (tool) {
+            hover = { x, y };
+            if (tool.drag) {
+              tool.item.x = x;
+              tool.item.y = y;
+            }
+            canvas.style.cursor = 'crosshair';
+            return;
+          }
+          const hovering =
+            hitTestWear(x, y) || hitTestSnowball(x, y) || isOverDriftBand(x, y) ||
+            hitTestItem(x, y, 'gift') || hitTestItem(x, y, 'tree');
+          canvas.style.cursor = hovering ? 'grab' : 'default';
+          return;
+        }
+        if (e.pointerId !== pointer.id) return;
+
+        const now = performance.now();
+        const dt = Math.max(0.004, Math.min(0.08, (now - pointer.lastMoveTime) / 1000));
+        const dx = x - pointer.x;
+        const dy = y - pointer.y;
+
+        // Сглаженная мгновенная скорость указателя для реалистичного броска
+        const instVx = dx / dt;
+        const instVy = dy / dt;
+        pointer.vx = pointer.vx * 0.45 + instVx * 0.55;
+        pointer.vy = pointer.vy * 0.45 + instVy * 0.55;
+
+        pointer.movedDist += Math.hypot(dx, dy);
+        pointer.prevX = pointer.x;
+        pointer.prevY = pointer.y;
+        pointer.x = x;
+        pointer.y = y;
+        pointer.lastMoveTime = now;
+
+        if (pointer.stroke) {
+          addStrokePoint(x, y);
+          return;
+        }
+        if (pointer.item) {
+          pointer.item.x = x + pointer.grabDx;
+          pointer.item.y = y + pointer.grabDy;
+          return;
+        }
+
+        const ball = pointer.targetBall;
+        if (!ball) return;
+
+        const overBoxHorizontally =
+          x >= island.left - DRIFT_OVERHANG * 0.65 &&
+          x <= island.right + DRIFT_OVERHANG * 0.65;
+        const surfY = island.top - getDriftHeightAtX(x);
+
+        // Если докатили снежок до самого края островка — срывается вниз
+        if (!overBoxHorizontally && ball.mode === 'rolling' && Math.abs(dx) > 0.25) {
+          const edgeSign = x < island.left ? -1 : 1;
+          ball.mode = 'falling';
+          ball.allowSurfaceShatter = false;
+          ball.hasClearedSurface = false;
+          ball.vx = pointer.vx * 0.42 + edgeSign * 85;
+          ball.vy = -42;
+          ball.vAngle = edgeSign * 5.2;
+          releasePointer();
+          return;
+        }
+
+        // Поднимаем снежок в воздух при движении курсора выше сугроба
+        const liftThreshold = surfY - ball.r * 0.9 - 14;
+        if (ball.mode === 'rolling' && y < liftThreshold && pointer.movedDist > 8) {
+          ball.mode = 'held';
+        }
+
+        if (ball.mode === 'held') {
+          ball.x = x;
+          ball.y = y;
+          ball.angle += dx * 0.02;
+
+          // Если резко швырнуть снежок сверху прямо в сугроб — сразу разбивается!
+          // (но не тогда, когда его подносят к снеговику, например приставляют ногу)
+          if (
+            overBoxHorizontally && pointer.vy > 210 && ball.y + ball.r >= surfY + 2 &&
+            !(pointer.vy < LIMB_SAFE_SPEED && findAttachSpot(ball, 24))
+          ) {
+            ball.vx = pointer.vx * 0.6;
+            ball.vy = pointer.vy * 0.75;
+            shatterSnowball(ball, ball.x, surfY, true);
+            const idx = snowballs.indexOf(ball);
+            if (idx >= 0) snowballs.splice(idx, 1);
+            releasePointer();
+            return;
+          }
+          // Если мягко опустили обратно на сугроб — снова катится
+          if (overBoxHorizontally && y >= surfY - ball.r * 0.4 && pointer.vy <= 210) {
+            ball.mode = 'rolling';
+          }
+          return;
+        }
+
+        // Режим скатывания по сугробу
+        ball.x = x;
+        const absDx = Math.abs(dx);
+        if (absDx > 0.35) {
+          ball.angle += dx / Math.max(8, ball.r);
+          const scooped = scoopSnowAt(x, ball.r * 0.95);
+          if (scooped > 0.02) {
+            // Прирост площади пропорционален собранному снегу
+            const area = Math.PI * ball.r * ball.r + scooped * 8.2 + absDx * 0.85;
+            ball.r = Math.min(SNOWBALL_MAX_R, Math.sqrt(area / Math.PI));
+            if (Math.random() < 0.55) {
+              spawnSnowPuffs(
+                x - Math.sign(dx) * ball.r * 0.4,
+                surfY,
+                1 + (Math.random() < 0.35 ? 1 : 0),
+                48,
+                -dx * 3,
+                -30
+              );
+            }
+            if (absDx > 2.2) {
+              playSnowCrunch(Math.min(0.65, absDx / 28));
+            }
+          }
+        }
+        ball.y = (island.top - getDriftHeightAtX(ball.x)) - ball.r * 0.88;
+      }
+
+      function onPointerUp(e) {
+        if (!pointer.active || e.pointerId !== pointer.id) return;
+        if (pointer.stroke || pointer.item) {
+          if (pointer.stroke) finishStroke();
+          else releaseItem(pointer.item);
+          releasePointer();
+          return;
+        }
+
+        const ball = pointer.targetBall;
+        const now = performance.now();
+        const elapsed = now - pointer.startTime;
+
+        if (now - pointer.lastMoveTime > 95) {
+          pointer.vx = 0;
+          pointer.vy = 0;
+        }
+
+        if (ball) {
+          const surfYAtRelease = island.top - getDriftHeightAtX(ball.x);
+
+          // Место крепления: шар в руке — с запасом, подкаченный по сугробу — только вплотную
+          let attachSpot = null;
+          if (Math.hypot(pointer.vx, pointer.vy) < 300) {
+            if (ball.mode === 'held') {
+              attachSpot = findAttachSpot(ball, 24);
+            } else if (pointer.movedDist >= 10 && !snowballs.some((b) => b.support === ball)) {
+              attachSpot = findAttachSpot(ball, 5);
+            }
+          }
+
+          // Короткий клик/тап по существующему снежку — смахиваем
+          if (pointer.startedOnExisting && pointer.movedDist < 10 && elapsed < 320) {
+            flickSnowball(ball);
+          } else if (attachSpot) {
+            // Аккуратно приставили к другому шару — лепим снеговика
+            attachSnowball(ball, attachSpot);
+          } else if (ball.mode === 'held') {
+            // Отпустили над поверхностью — летит и при ударе об островок разбивается!
+            ball.mode = 'falling';
+            ball.allowSurfaceShatter = true;
+            ball.hasClearedSurface = (ball.y + ball.r) < surfYAtRelease - 2;
+            ball.thrown = true;
+            ball.vx = Math.max(-THROW_MAX_SPEED, Math.min(THROW_MAX_SPEED, pointer.vx * 0.72));
+            ball.vy = Math.max(-TOSS_MAX_SPEED, Math.min(360, pointer.vy * 0.75));
+            ball.vAngle = ball.vx / Math.max(10, ball.r);
+          } else if (ball.mode === 'rolling') {
+            const nearLeftEdge = ball.x < island.left + 14;
+            const nearRightEdge = ball.x > island.right - 14;
+            const tossedUp = !nearLeftEdge && !nearRightEdge && pointer.vy < -120;
+
+            if (tossedUp) {
+              // Подбросили вверх — взлетает, затем падает и разбивается об сугроб
+              ball.mode = 'falling';
+              ball.allowSurfaceShatter = true;
+              ball.hasClearedSurface = false;
+              ball.thrown = true;
+              ball.vx = Math.max(-420, Math.min(420, pointer.vx * 0.62));
+              ball.vy = Math.max(-TOSS_MAX_SPEED, Math.min(-215, pointer.vy * 0.88));
+              ball.vAngle = ball.vx / Math.max(10, ball.r);
+              spawnSnowPuffs(ball.x, surfYAtRelease, 10, 75, ball.vx * 0.2, -55);
+              playSnowPuff(0.065);
+            } else if (nearLeftEdge || nearRightEdge || Math.abs(pointer.vx) > 225) {
+              // Быстрый толчок в сторону или отпускание у края
+              ball.mode = 'falling';
+              ball.allowSurfaceShatter = false;
+              ball.hasClearedSurface = false;
+              ball.thrown = true;
+              ball.vx = Math.max(-440, Math.min(440, pointer.vx * 0.6));
+              if (nearLeftEdge && ball.vx > -60) ball.vx = -95;
+              if (nearRightEdge && ball.vx < 60) ball.vx = 95;
+              ball.vy = -32;
+              ball.vAngle = ball.vx / Math.max(10, ball.r);
+            } else {
+              // Спокойно оставляем лежать на сугробе с лёгкой инерцией
+              ball.mode = 'resting';
+              ball.vx = Math.max(-210, Math.min(210, pointer.vx * 0.3));
+              ball.vy = 0;
+            }
+          }
+        }
+
+        releasePointer();
+      }
+
+      function onPointerCancel(e) {
+        if (!pointer.active || e.pointerId !== pointer.id) return;
+        if (pointer.stroke || pointer.item) {
+          if (pointer.stroke) finishStroke();
+          else releaseItem(pointer.item);
+          releasePointer();
+          return;
+        }
+        const ball = pointer.targetBall;
+        if (ball) {
+          if (ball.mode === 'held') {
+            ball.mode = 'falling';
+            ball.allowSurfaceShatter = true;
+            ball.hasClearedSurface = true;
+            ball.vx = 0;
+            ball.vy = 0;
+          } else {
+            ball.mode = 'resting';
+            ball.vx = 0;
+          }
+        }
+        releasePointer();
+      }
+
+      // ============================================================
+      // 10. Физический шаг симуляции
+      // ============================================================
+      function update(dt) {
+        simTime += dt;
+
+        // Плавная левитация островка (синхронизирует скалу, сугроб и снежки)
+        island.top = island.baseTop + Math.sin(simTime * 0.95) * 7.5;
+
+        const cfg = WEATHER_CONFIG[weatherMode];
+        const gust = Math.sin(simTime * 0.7) * cfg.windGust;
+
+        // 1. Обновляем падающие снежинки
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          f.y += f.vy * dt;
+          f.x += (cfg.windBase + gust + f.vxDrift + Math.sin(simTime * f.swayFreq + f.phase) * f.swayAmp) * dt;
+
+          // Проверяем оседание на сугроб парящего островка
+          if (
+            f.x >= island.left - DRIFT_OVERHANG &&
+            f.x <= island.right + DRIFT_OVERHANG
+          ) {
+            const surfY = island.top - getDriftHeightAtX(f.x);
+            if (f.y >= surfY && f.y <= island.top + 12) {
+              depositSnowAt(f.x, cfg.deposit * (0.65 + f.r * 0.22));
+              flakes[i] = createFlake(false);
+              continue;
+            }
+          }
+
+          // Перенос за краями экрана
+          if (f.y > viewportH + 12) {
+            flakes[i] = createFlake(false);
+          } else if (f.x > viewportW + 70) {
+            f.x = -50;
+          } else if (f.x < -70) {
+            f.x = viewportW + 50;
+          }
+        }
+
+        // 2. Естественное сглаживание сугроба
+        relaxDrift();
+
+        // 3. Обновляем физику снежков
+        updateStacks(0);
+        for (let i = snowballs.length - 1; i >= 0; i--) {
+          const b = snowballs[i];
+
+          if (b.support) {
+            continue; // Положение задаёт опора, см. updateStacks
+          } else if (b.mode === 'resting') {
+            if (Math.abs(b.vx) > 2) {
+              const prevX = b.x;
+              b.x += b.vx * dt;
+              b.vx *= Math.pow(0.08, dt);
+              const moved = b.x - prevX;
+              b.angle += moved / Math.max(8, b.r);
+
+              if (b.x < island.left - DRIFT_OVERHANG * 0.35 || b.x > island.right + DRIFT_OVERHANG * 0.35) {
+                b.mode = 'falling';
+                b.allowSurfaceShatter = false;
+                b.hasClearedSurface = false;
+                b.vy = -25;
+                b.vAngle = Math.sign(b.vx || 1) * 4.2;
+                continue;
+              }
+            } else {
+              b.vx = 0;
+            }
+            const surfY = island.top - getDriftHeightAtX(b.x);
+            b.y = surfY - b.r * 0.88;
+          } else if (b.mode === 'falling') {
+            b.vy += GRAVITY * dt;
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            b.vx *= Math.pow(0.84, dt);
+            b.angle += b.vAngle * dt;
+
+            const overSurface =
+              b.x >= island.left - DRIFT_OVERHANG * 0.6 &&
+              b.x <= island.right + DRIFT_OVERHANG * 0.6;
+            const surfY = island.top - getDriftHeightAtX(b.x);
+
+            // Падение на другой шар: мягкое — встаёт сверху, быстрое — разбивается
+            if (b.allowSurfaceShatter && b.vy > 0) {
+              const spot = findAttachSpot(b, 0, true);
+              if (spot) {
+                if (isGentleLanding(b)) {
+                  attachSnowball(b, spot);
+                  continue;
+                }
+                // Быстрый брошенный шар обработает collideThrownWithSnowmen
+                if (!b.thrown) {
+                  shatterSnowball(b, b.x, b.y + b.r * 0.6, true);
+                  snowballs.splice(i, 1);
+                  continue;
+                }
+              }
+            }
+
+            // Подброшенный / отпущенный сверху снежок разбивается о сугроб!
+            if (b.allowSurfaceShatter) {
+              if (!b.hasClearedSurface && b.y + b.r < surfY - 4) {
+                b.hasClearedSurface = true;
+              }
+              if (
+                b.hasClearedSurface &&
+                overSurface &&
+                b.vy > 80 &&
+                b.y + b.r >= surfY &&
+                b.y - b.r <= island.top + 42
+              ) {
+                if (b.softLanding) {
+                  // Осевшая часть снеговика остаётся стоять на сугробе
+                  b.mode = 'resting';
+                  b.softLanding = false;
+                  b.allowSurfaceShatter = false;
+                  b.hasClearedSurface = false;
+                  b.vx = 0;
+                  b.vy = 0;
+                  b.y = surfY - b.r * 0.88;
+                  spawnSnowPuffs(b.x, surfY, 10, 60, 0, -30);
+                  playSnowCrunch(0.6);
+                  continue;
+                }
+                shatterSnowball(b, b.x, surfY, true);
+                snowballs.splice(i, 1);
+                continue;
+              }
+            }
+
+            // Разбивание о нижнюю границу экрана
+            if (b.y - b.r > viewportH + 14) {
+              snowballs.splice(i, 1);
+            } else if (b.y + b.r >= viewportH && b.vy > 90) {
+              shatterSnowball(b, b.x, viewportH - 3, false);
+              snowballs.splice(i, 1);
+            }
+          }
+        }
+
+        collideAirborneSnowballs(dt);
+        collideThrownWithSnowmen(dt);
+        updateStacks(dt);
+
+        updateItems(dt);
+        updateFirework(dt);
+
+        // 4. Обновляем снежную пыль
+        for (let i = puffs.length - 1; i >= 0; i--) {
+          const p = puffs[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            puffs.splice(i, 1);
+            continue;
+          }
+          p.vy += 265 * dt;
+          p.vx *= Math.pow(0.24, dt);
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+        }
+
+        // 5. Обновляем осколки разбившихся снежков
+        for (let i = chunks.length - 1; i >= 0; i--) {
+          const c = chunks[i];
+          c.life += dt;
+          if (c.life >= c.maxLife || c.y > viewportH + 30) {
+            chunks.splice(i, 1);
+            continue;
+          }
+
+          c.vy += GRAVITY * 0.92 * dt;
+          c.vx *= Math.pow(0.65, dt);
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+          c.angle += c.vAngle * dt;
+
+          // Отскок и оседание осколка обратно на сугроб
+          if (
+            c.vy > 0 &&
+            c.x >= island.left - DRIFT_OVERHANG &&
+            c.x <= island.right + DRIFT_OVERHANG
+          ) {
+            const surfY = island.top - getDriftHeightAtX(c.x);
+            if (c.y + c.r >= surfY && c.y - c.r <= island.top + 16) {
+              if (!c.bounced && c.vy > 115) {
+                c.y = surfY - c.r;
+                c.vy = -c.vy * (0.25 + Math.random() * 0.16);
+                c.vx *= 0.68;
+                c.vAngle *= 0.7;
+                c.bounced = true;
+                spawnSnowPuffs(c.x, surfY, 1, 34, c.vx * 0.2, -25);
+              } else {
+                depositSnowAt(c.x, Math.min(0.95, c.r * 0.15));
+                spawnSnowPuffs(c.x, surfY, 2, 40, c.vx * 0.15, -28);
+                chunks.splice(i, 1);
+              }
+            }
+          }
+        }
+      }
+
+      // ============================================================
+      // 11. Отрисовка сцены
+      // ============================================================
+      function drawFloatingIsland() {
+        const L = island.left;
+        const T = island.top;
+        const W = island.width;
+        const H = island.height;
+
+        ctx.save();
+
+        // Мягкое глубокое свечение/тень под парящим островком
+        const shadowGrad = ctx.createRadialGradient(
+          L + W * 0.5, T + H * 1.12, W * 0.04,
+          L + W * 0.5, T + H * 1.12, W * 0.34
+        );
+        shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+        shadowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = shadowGrad;
+        ctx.beginPath();
+        ctx.ellipse(L + W * 0.5, T + H * 1.12, W * 0.34, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Левитирующие каменные осколки вокруг островка
+        for (let i = 0; i < floatingShards.length; i++) {
+          const s = floatingShards[i];
+          const sx = L + s.u * W;
+          const sy = island.baseTop + s.v * H + Math.sin(simTime * s.speed + s.phase) * s.amp;
+          const r = s.size;
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(s.angle + Math.sin(simTime * 0.6 + s.phase) * 0.1);
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.9, -r * 0.35);
+          ctx.lineTo(r * 0.15, -r * 0.85);
+          ctx.lineTo(r * 0.95, -r * 0.1);
+          ctx.lineTo(r * 0.35, r * 0.9);
+          ctx.lineTo(-r * 0.65, r * 0.55);
+          ctx.closePath();
+          ctx.fillStyle = s.color;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 232, 212, 0.08)';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Тонкие свисающие корни под почвой
+        ctx.strokeStyle = '#382a22';
+        ctx.lineCap = 'round';
+        for (let i = 0; i < islandRoots.length; i++) {
+          const rt = islandRoots[i];
+          const x0 = L + rt.u * W;
+          const y0 = T + H * 0.09;
+          const x1 = x0 + rt.bend * W;
+          const y1 = y0 + rt.len * H;
+          ctx.lineWidth = rt.w;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.quadraticCurveTo(x0 + rt.bend * W * 0.3, y0 + rt.len * H * 0.55, x1, y1);
+          ctx.stroke();
+        }
+
+        // Гранёные скальные полигоны островка
+        for (let i = 0; i < islandFacets.length; i++) {
+          const f = islandFacets[i];
+          ctx.beginPath();
+          ctx.moveTo(L + f.pts[0].u * W, T + f.pts[0].v * H);
+          ctx.lineTo(L + f.pts[1].u * W, T + f.pts[1].v * H);
+          ctx.lineTo(L + f.pts[2].u * W, T + f.pts[2].v * H);
+          ctx.closePath();
+          ctx.fillStyle = f.color;
+          ctx.fill();
+          // Скрываем микрозазоры между гранями
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 0.65;
+          ctx.stroke();
+        }
+
+        // Тонкие световые рёбра на скале
+        ctx.strokeStyle = 'rgba(235, 215, 198, 0.065)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < ridgeHighlights.length; i++) {
+          const line = ridgeHighlights[i];
+          ctx.beginPath();
+          ctx.moveTo(L + line[0][0] * W, T + line[0][1] * H);
+          for (let k = 1; k < line.length; k++) {
+            ctx.lineTo(L + line[k][0] * W, T + line[k][1] * H);
+          }
+          ctx.stroke();
+        }
+
+        // Тёмный земляной/почвенный карниз под снегом
+        const soilGrad = ctx.createLinearGradient(0, T, 0, T + H * 0.13);
+        soilGrad.addColorStop(0, '#5a3f30');
+        soilGrad.addColorStop(0.55, '#432f24');
+        soilGrad.addColorStop(1, '#2b1e18');
+        ctx.beginPath();
+        ctx.moveTo(L - 4, T + 2);
+        ctx.lineTo(L + W + 4, T + 2);
+        for (let i = soilLipPoints.length - 1; i >= 0; i--) {
+          const pt = soilLipPoints[i];
+          ctx.lineTo(L + pt.u * W, T + pt.v * H);
+        }
+        ctx.closePath();
+        ctx.fillStyle = soilGrad;
+        ctx.fill();
+
+        // Тёплая терракотовая полоска на самом верхнем ребре земли
+        ctx.beginPath();
+        ctx.moveTo(L - 3, T + 3);
+        ctx.lineTo(L + W + 3, T + 3);
+        ctx.strokeStyle = 'rgba(205, 128, 92, 0.24)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Сосульки вдоль левого и правого свеса
+        for (let i = 0; i < icicles.length; i++) {
+          const ic = icicles[i];
+          const ix = L + ic.u * W;
+          const iy = T + 6;
+          const grad = ctx.createLinearGradient(ix, iy, ix, iy + ic.len);
+          grad.addColorStop(0, `rgba(232, 240, 246, ${ic.tint})`);
+          grad.addColorStop(0.6, `rgba(188, 206, 222, ${ic.tint * 0.72})`);
+          grad.addColorStop(1, 'rgba(155, 180, 204, 0.08)');
+          ctx.beginPath();
+          ctx.moveTo(ix - ic.halfW, iy);
+          ctx.lineTo(ix + ic.halfW, iy);
+          ctx.lineTo(ix + 0.3, iy + ic.len);
+          ctx.closePath();
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawSnowDrift() {
+        const n = driftBins.length;
+        if (n < 2) return;
+
+        const startX = island.left - DRIFT_OVERHANG;
+        const span = island.width + DRIFT_OVERHANG * 2;
+        const baseY = island.top + 8;
+
+        ctx.save();
+
+        // Основной мягкий контур сугроба
+        ctx.beginPath();
+        ctx.moveTo(startX, baseY);
+        ctx.quadraticCurveTo(startX - 2, island.top + 1, startX + 3, island.top - driftBins[0]);
+
+        for (let i = 0; i < n - 1; i++) {
+          const x0 = startX + (i / (n - 1)) * span;
+          const y0 = island.top - driftBins[i];
+          const x1 = startX + ((i + 1) / (n - 1)) * span;
+          const y1 = island.top - driftBins[i + 1];
+          const cx = (x0 + x1) * 0.5;
+          const cy = (y0 + y1) * 0.5;
+          ctx.quadraticCurveTo(x0, y0, cx, cy);
+        }
+
+        const endX = startX + span;
+        ctx.quadraticCurveTo(endX + 2, island.top + 1, endX, baseY);
+
+        // Мягкая волнистая нижняя кромка сугроба поверх земли
+        for (let i = n - 1; i >= 0; i -= 4) {
+          const x = startX + (i / (n - 1)) * span;
+          const drip = Math.sin(i * 0.52) * 1.4 + 1.5;
+          ctx.lineTo(x, baseY + drip);
+        }
+        ctx.closePath();
+
+        // Объёмный градиент снежной шапки
+        const snowGrad = ctx.createLinearGradient(0, island.top - MAX_DRIFT_HEIGHT * 0.65, 0, baseY + 4);
+        snowGrad.addColorStop(0, '#f8f7f4');
+        snowGrad.addColorStop(0.68, '#eaeae6');
+        snowGrad.addColorStop(1, '#cfd3da');
+        ctx.fillStyle = snowGrad;
+        ctx.fill();
+
+        // Лёгкий верхний блик по гребню сугроба
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        // Мерцающие снежные искорки
+        for (let i = 0; i < snowSparkles.length; i++) {
+          const sp = snowSparkles[i];
+          const sx = island.left + sp.u * island.width;
+          const h = getDriftHeightAtX(sx);
+          if (h < 5) continue;
+          const alpha = 0.25 + 0.55 * Math.pow(Math.max(0, Math.sin(simTime * 2.1 + sp.phase)), 4);
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx, island.top - h * sp.offsetFrac, sp.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawSnowball(ball) {
+        ctx.save();
+
+        // Контактная тень на сугробе под лежащим/катящимся снежком
+        if (!ball.support && (ball.mode === 'resting' || ball.mode === 'rolling')) {
+          const surfY = island.top - getDriftHeightAtX(ball.x);
+          const shGrad = ctx.createRadialGradient(
+            ball.x, surfY + 1, ball.r * 0.1,
+            ball.x, surfY + 1, ball.r * 0.95
+          );
+          shGrad.addColorStop(0, 'rgba(62, 68, 78, 0.34)');
+          shGrad.addColorStop(1, 'rgba(62, 68, 78, 0)');
+          ctx.fillStyle = shGrad;
+          ctx.beginPath();
+          ctx.ellipse(ball.x, surfY + 1.5, ball.r * 0.92, Math.max(3, ball.r * 0.24), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Основной объём снежка с живой неровной окружностью
+        ctx.translate(ball.x, ball.y);
+        ctx.rotate(ball.angle);
+
+        const segs = 28;
+        ctx.beginPath();
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const wobble =
+            1 +
+            Math.sin(a * 3 + ball.bumpPhase1) * ball.bumpAmp1 +
+            Math.cos(a * 5 + ball.bumpPhase2) * ball.bumpAmp2;
+          const rad = ball.r * wobble;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+
+        // Освещение от верхнего левого источника (компенсируем поворот снежка)
+        ctx.save();
+        ctx.rotate(-ball.angle);
+        const lightX = -ball.r * 0.32;
+        const lightY = -ball.r * 0.36;
+        const grad = ctx.createRadialGradient(lightX, lightY, ball.r * 0.08, 0, 0, ball.r * 1.15);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.58, '#efeee9');
+        grad.addColorStop(1, '#c5cad2');
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+
+        // Едва заметные крупинки внутри кома, чтобы хорошо читалось вращение
+        for (let i = 0; i < ball.specks.length; i++) {
+          const sp = ball.specks[i];
+          const sx = Math.cos(sp.a) * sp.d * ball.r;
+          const sy = Math.sin(sp.a) * sp.d * ball.r;
+          ctx.fillStyle = 'rgba(176, 184, 196, 0.32)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, sp.s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, viewportW, viewportH);
+
+        // 1. Задние падающие снежинки
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          if (f.r >= 2.2) continue;
+          ctx.fillStyle = `rgba(244, 242, 238, ${f.alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Фейерверк в небе позади островка
+        drawFirework();
+
+        // 2. Парящий островок
+        drawFloatingIsland();
+
+        // 3. Одномерный сугроб поверх островка
+        drawSnowDrift();
+
+        // Ёлка и подарки позади снежков
+        drawItems();
+
+        // 4. Снежки
+        for (let i = 0; i < snowballs.length; i++) {
+          drawWornBranches(snowballs[i]);
+          drawSnowball(snowballs[i]);
+          drawCoal(snowballs[i]);
+        }
+        drawWearOverBalls();
+        drawEraserTarget();
+        drawDraggedItem();
+
+        // 5. Многоугольные осколки разбившихся снежков
+        for (let i = 0; i < chunks.length; i++) {
+          const c = chunks[i];
+          const ratio = c.life / c.maxLife;
+          const alpha = ratio > 0.62 ? Math.max(0, (1 - ratio) / 0.38) : 1;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.angle);
+          ctx.beginPath();
+          for (let v = 0; v < c.verts.length; v++) {
+            const pt = c.verts[v];
+            if (v === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = c.shade;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 6. Облака снежной пыли
+        for (let i = 0; i < puffs.length; i++) {
+          const p = puffs[i];
+          const ratio = p.life / p.maxLife;
+          const alpha = Math.max(0, (1 - ratio) * 0.85);
+          ctx.fillStyle = `rgba(245, 245, 242, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * (0.75 + ratio * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 7. Крупные передние снежинки (эффект параллакса)
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          if (f.r < 2.2) continue;
+          ctx.fillStyle = `rgba(250, 249, 246, ${(f.alpha * 0.92).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // ============================================================
+      // 12. Главный цикл анимации
+      // ============================================================
+      function animate(now) {
+        try {
+          if (!lastFrameTime) lastFrameTime = now;
+          const dt = Math.min(0.04, Math.max(0.001, (now - lastFrameTime) / 1000));
+          lastFrameTime = now;
+
+          update(dt);
+          render();
+        } catch (err) {
+          console.error('Ошибка кадра анимации:', err);
+        }
+        animFrameId = requestAnimationFrame(animate);
+      }
+
+      // ============================================================
+      // 13. Подписка на события интерфейса и окна
+      // ============================================================
+      btnMode.addEventListener('click', () => {
+        const nextIdx = (WEATHER_ORDER.indexOf(weatherMode) + 1) % WEATHER_ORDER.length;
+        weatherMode = WEATHER_ORDER[nextIdx];
+        const cfg = WEATHER_CONFIG[weatherMode];
+        labelMode.textContent = cfg.label;
+        if (cfg.accent) {
+          btnMode.classList.add('accent');
+        } else {
+          btnMode.classList.remove('accent');
+        }
+        syncFlakeCount();
+        showToast('Режим: ' + cfg.label);
+      });
+
+      btnAddSnow.addEventListener('click', () => {
+        for (let i = 0; i < 40; i++) {
+          const rx = island.left + Math.random() * island.width;
+          depositSnowAt(rx, 0.9 + Math.random() * 1.1);
+          spawnSnowPuffs(rx, island.top - getDriftHeightAtX(rx) - 10, 1, 32, 0, 25);
+        }
+        playSnowPuff(0.055);
+        showToast('Подсыпали свежего снега');
+      });
+
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        btnSound.setAttribute('aria-pressed', String(soundEnabled));
+        labelSound.textContent = soundEnabled ? 'Включён' : 'Выключен';
+        if (soundEnabled) {
+          iconSoundOn.classList.remove('hidden');
+          iconSoundOff.classList.add('hidden');
+          ensureAudio();
+          playSnowCrunch(0.4);
+        } else {
+          iconSoundOn.classList.add('hidden');
+          iconSoundOff.classList.remove('hidden');
+        }
+      });
+
+      btnReset.addEventListener('click', () => {
+        puffs = [];
+        chunks = [];
+        items = [];
+        firework = null;
+        rollKnitColors();
+        setTool(null);
+        closeMainMenu();
+        releasePointer();
+        updateLayout(false);
+        showToast('Островок обновлён');
+      });
+
+      canvas.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+
+      window.addEventListener('resize', () => {
+        updateLayout(true);
+      });
+
+      // ============================================================
+      // 14. Старт после полной загрузки страницы
+      // ============================================================
+      window.onload = function () {
+        buildIslandGeometry();
+        updateLayout(false);
+        syncFlakeCount();
+        lastFrameTime = performance.now();
+        animFrameId = requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
