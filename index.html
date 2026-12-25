@@ -528,6 +528,7 @@
       const canvas = document.getElementById('snowCanvas');
       const ctx = canvas.getContext('2d');
       const greetingWrapper = document.getElementById('greetingWrapper');
+      const greetingText = document.getElementById('greetingText');
       const btnMode = document.getElementById('btnMode');
       const labelMode = document.getElementById('labelMode');
       const btnAddSnow = document.getElementById('btnAddSnow');
@@ -584,6 +585,13 @@
       const BREAK_SPEED = 240;          // С этой скорости брошенный шар разбивает часть снеговика
       const AIR_HIT_MIN_SPEED = 110;    // Минимальная скорость сближения для столкновения в воздухе
       const AIR_HIT_FORGIVENESS = 1.12; // Небольшой запас радиуса, чтобы было легче попасть
+
+      const TEXT_SNOW_STEP = 2;         // Шаг сетки снега на буквах поздравления
+      const TEXT_SNOW_EDGE = 1.6;       // Толщина снега у самого края буквы
+      const TEXT_SNOW_SLOPE = 0.85;     // Насколько круто снег нарастает от края буквы к середине
+      const TEXT_SNOW_DEPOSIT = 1.5;    // Сколько снега приносит на буквы одна снежинка
+      const SLIDE_DURATION = 0.9;       // Длительность одного осыпания (с)
+      const MAX_GRAINS = 420;           // Предел числа осыпающихся крупинок
 
       // Параметры режимов снегопада
       const WEATHER_ORDER = ['normal', 'blizzard', 'calm'];
@@ -658,6 +666,16 @@
       let firework = null;  // Идущий фейерверк: { time, nextLaunch, rockets, sparks }
       let puffs = [];       // Снежная пыль
       let chunks = [];      // Осколки разбившихся снежков
+      let grains = [];      // Крупинки, осыпающиеся с букв и краёв островка
+
+      // Снег на буквах поздравления: столбцы вдоль текста и границы букв
+      let textSnow = null;  // { left, top, width, height, cols, letters }
+
+      // Осыпание с краёв островка: пауза до следующего и оставшееся время текущего
+      const edgeSlides = [
+        { side: -1, wait: 5, time: 0, debt: 0 },
+        { side: 1, wait: 8, time: 0, debt: 0 }
+      ];
 
       // Текущий режим и таймеры
       let weatherMode = 'normal';
@@ -1014,6 +1032,8 @@
           driftBins = new Array(newBinCount);
           seedInitialDrift();
           seedInitialSnowballs();
+          grains = [];
+          textSnow = null;
         }
       }
 
@@ -1201,7 +1221,9 @@
           swayAmp: 6 + Math.random() * 14,
           swayFreq: 0.7 + Math.random() * 1.4,
           phase: Math.random() * Math.PI * 2,
-          alpha: 0.32 + Math.random() * 0.56
+          alpha: 0.32 + Math.random() * 0.56,
+          // Часть дальних снежинок ложится на буквы, остальные летят к островку
+          landsOnText: size < 2.2 && Math.random() < 0.6
         };
       }
 
@@ -1232,6 +1254,320 @@
         if (puffs.length > 320) {
           puffs.splice(0, puffs.length - 320);
         }
+      }
+
+      /**
+       * Крупинка осыпающегося снега
+       */
+      function spawnGrain(x, y, vx, vy) {
+        if (grains.length >= MAX_GRAINS) return;
+        grains.push({
+          x, y, vx, vy,
+          r: 0.7 + Math.random() * 1.3,
+          alpha: 0.6 + Math.random() * 0.4
+        });
+      }
+
+      function updateGrains(dt, wind) {
+        for (let i = grains.length - 1; i >= 0; i--) {
+          const g = grains[i];
+          const prevY = g.y;
+          // Мелкий снег тормозится воздухом и падает мягче, чем снежки
+          g.vy += (190 - g.vy) * Math.min(1, dt * 1.6);
+          g.vx += (wind * 0.5 - g.vx) * Math.min(1, dt * 0.9);
+          g.x += g.vx * dt;
+          g.y += g.vy * dt;
+
+          if (g.x >= island.left - DRIFT_OVERHANG && g.x <= island.right + DRIFT_OVERHANG) {
+            const surfY = island.top - getDriftHeightAtX(g.x);
+            // Запас в 2 px — островок сам покачивается навстречу крупинке
+            if (prevY <= surfY + 2 && g.y >= surfY) {
+              depositSnowAt(g.x, g.r * 0.12);
+              grains.splice(i, 1);
+              continue;
+            }
+          }
+          if (g.y > viewportH + 10) grains.splice(i, 1);
+        }
+      }
+
+      function drawGrains() {
+        for (const g of grains) {
+          ctx.fillStyle = `rgba(247, 246, 243, ${g.alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /**
+       * Когда у края островка скапливается много снега, часть его ссыпается вниз
+       */
+      function updateEdgeSlides(dt) {
+        const n = driftBins.length;
+        const zone = Math.min(30, Math.floor(n * 0.16));
+        for (const s of edgeSlides) {
+          const binAt = (k) => (s.side < 0 ? k : n - 1 - k);
+
+          if (s.time <= 0) {
+            s.wait -= dt;
+            if (s.wait > 0) continue;
+            let sum = 0;
+            for (let k = 1; k <= zone; k++) sum += driftBins[binAt(k)];
+            // Средняя толщина у края близка к пределу, который держит откос
+            if (sum / zone < MAX_SLOPE_DIFF * zone * 0.45) continue;
+            s.time = SLIDE_DURATION;
+          }
+
+          s.time -= dt;
+          let removed = 0;
+          for (let k = 1; k <= zone; k++) {
+            const i = binAt(k);
+            const near = 1 - (k - 1) / zone;
+            const take = Math.max(0, driftBins[i] - 2) * Math.min(1, near * 0.75 * dt);
+            driftBins[i] -= take;
+            removed += take;
+          }
+
+          s.debt += removed * 0.9;
+          const edgeX = s.side < 0 ? island.left - DRIFT_OVERHANG : island.right + DRIFT_OVERHANG;
+          while (s.debt >= 1) {
+            s.debt -= 1;
+            spawnGrain(
+              edgeX + s.side * Math.random() * 5,
+              island.top - driftBins[binAt(1)] + Math.random() * 7,
+              s.side * (6 + Math.random() * 30),
+              Math.random() * 30
+            );
+          }
+          if (s.time <= 0) s.wait = 5 + Math.random() * 7;
+        }
+      }
+
+      // ------------------------------------------------------------
+      // Снег на буквах поздравления
+      // ------------------------------------------------------------
+
+      /**
+       * Снимает верхний контур букв: рисует текст тем же шрифтом на скрытом холсте
+       * и для каждого столбца находит самую верхнюю закрашенную точку
+       */
+      function buildTextSnow(rect) {
+        const node = greetingText.firstChild;
+        const style = getComputedStyle(greetingText);
+        const fontSize = parseFloat(style.fontSize);
+        const scale = 2;
+        const pad = Math.ceil(fontSize * 0.3);
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(rect.width * scale);
+        cv.height = Math.ceil((rect.height + pad * 2) * scale);
+        const c = cv.getContext('2d', { willReadFrequently: true });
+        c.scale(scale, scale);
+        c.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const ascent = c.measureText('Н').fontBoundingBoxAscent;
+
+        const count = Math.floor(rect.width / TEXT_SNOW_STEP);
+        const cols = [];
+        for (let i = 0; i < count; i++) cols.push({ top: null, letter: -1, max: 0, h: 0 });
+
+        // Каждую букву ставим туда, где её разместил браузер
+        const range = document.createRange();
+        const starts = [];
+        for (let k = 0; k < node.length; k++) {
+          if (!node.data[k].trim()) continue;
+          range.setStart(node, k);
+          range.setEnd(node, k + 1);
+          const box = range.getBoundingClientRect();
+          c.fillText(node.data[k], box.left - rect.left, box.top - rect.top + pad + ascent);
+          starts.push(box.left - rect.left);
+        }
+
+        const data = c.getImageData(0, 0, cv.width, cv.height).data;
+        const colPx = TEXT_SNOW_STEP * scale;
+        let letter = 0;
+        for (let i = 0; i < count; i++) {
+          const mid = (i + 0.5) * TEXT_SNOW_STEP;
+          while (letter < starts.length - 1 && mid >= starts[letter + 1]) letter++;
+          const px = Math.floor((i + 0.5) * colPx);
+          for (let y = 0; y < cv.height; y++) {
+            if (data[(y * cv.width + px) * 4 + 3] > 110) {
+              cols[i].top = y / scale - pad;
+              cols[i].letter = letter;
+              break;
+            }
+          }
+        }
+
+        // Предел толщины: тонко у краёв и обрывов, толще к середине буквы
+        const steep = TEXT_SNOW_STEP * 1.6;
+        const limit = fontSize * 0.2;
+        const isEdge = (i, j) => !linkedColumns(cols, i, j) || cols[j].top - cols[i].top > steep;
+        for (const dir of [1, -1]) {
+          let reach = 0;
+          for (let k = 0; k < count; k++) {
+            const i = dir > 0 ? k : count - 1 - k;
+            if (cols[i].top === null) continue;
+            reach = isEdge(i, i - dir) ? TEXT_SNOW_EDGE : reach + TEXT_SNOW_SLOPE * TEXT_SNOW_STEP;
+            cols[i].max = dir > 0 ? Math.min(limit, reach) : Math.min(cols[i].max, reach);
+          }
+        }
+
+        const letters = starts.map(() => ({ from: count, to: -1, full: newFullness(), slide: 0, side: 1, debt: 0 }));
+        cols.forEach((col, i) => {
+          if (col.letter < 0) return;
+          const l = letters[col.letter];
+          l.from = Math.min(l.from, i);
+          l.to = Math.max(l.to, i);
+        });
+
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, cols, letters };
+      }
+
+      // Доля заполнения, при которой снег с буквы сорвётся: у каждой буквы своя
+      function newFullness() {
+        return 0.72 + Math.random() * 0.22;
+      }
+
+      function linkedColumns(cols, i, j) {
+        const a = cols[i];
+        const b = cols[j];
+        return !!a && !!b && a.top !== null && b.top !== null && a.letter === b.letter;
+      }
+
+      /**
+       * Держит снег привязанным к надписи: она двигается из-за ёлки и меняет размер с окном
+       */
+      function syncTextSnow() {
+        if (!greetingText) return;
+        const rect = greetingText.getBoundingClientRect();
+        if (rect.width < 10) return;
+        if (textSnow &&
+            Math.abs(rect.width - textSnow.width) < 0.5 &&
+            Math.abs(rect.height - textSnow.height) < 0.5) {
+          textSnow.left = rect.left;
+          textSnow.top = rect.top;
+          return;
+        }
+        const prev = textSnow;
+        textSnow = buildTextSnow(rect);
+        if (prev && prev.cols.length) {
+          const ratio = prev.cols.length / textSnow.cols.length;
+          textSnow.cols.forEach((col, i) => {
+            const old = prev.cols[Math.min(prev.cols.length - 1, Math.floor(i * ratio))];
+            col.h = Math.min(col.max, old.h);
+          });
+        }
+      }
+
+      function landFlakeOnText(f, prevY, deposit) {
+        if (!textSnow) return false;
+        const cols = textSnow.cols;
+        const idx = Math.floor((f.x - textSnow.left) / TEXT_SNOW_STEP);
+        const col = cols[idx];
+        if (!col || col.top === null) return false;
+        const surfY = textSnow.top + col.top - col.h;
+        if (prevY > surfY || f.y < surfY) return false;
+
+        for (let i = idx - 5; i <= idx + 5; i++) {
+          if (!linkedColumns(cols, idx, i)) continue;
+          const d = i - idx;
+          cols[i].h = Math.min(cols[i].max, cols[i].h + deposit * TEXT_SNOW_DEPOSIT * Math.exp(-(d * d) / 7.5));
+        }
+        return true;
+      }
+
+      /**
+       * Разравнивает снег на буквах и время от времени ссыпает часть с переполненных
+       */
+      function updateTextSnow(dt) {
+        if (!textSnow) return;
+        const cols = textSnow.cols;
+        const flow = Math.min(0.25, dt * 1.2);
+        for (let i = 0; i < cols.length - 1; i++) {
+          if (!linkedColumns(cols, i, i + 1)) continue;
+          const a = cols[i];
+          const b = cols[i + 1];
+          let move = (a.h - b.h) * flow;
+          move = move > 0 ? Math.min(move, b.max - b.h) : -Math.min(-move, a.max - a.h);
+          a.h -= move;
+          b.h += move;
+        }
+
+        for (const l of textSnow.letters) {
+          if (l.to < l.from) continue;
+          if (l.slide <= 0) {
+            let sum = 0;
+            let cap = 0;
+            for (let i = l.from; i <= l.to; i++) {
+              sum += cols[i].h;
+              cap += cols[i].max;
+            }
+            if (sum < cap * l.full) continue;
+            l.slide = SLIDE_DURATION;
+            l.side = Math.random() < 0.5 ? -1 : 1;
+            l.full = newFullness();
+          }
+
+          // Один бок буквы теряет больше снега, другой почти не тронут
+          l.slide -= dt;
+          const span = Math.max(1, l.to - l.from);
+          for (let i = l.from; i <= l.to; i++) {
+            const col = cols[i];
+            if (col.top === null) continue;
+            const u = (i - l.from) / span;
+            const near = l.side > 0 ? u : 1 - u;
+            const take = col.h * Math.min(1, (0.25 + near * 1.6) * dt);
+            col.h -= take;
+            l.debt += take * 0.55;
+            if (l.debt >= 1) {
+              l.debt -= 1;
+              spawnGrain(
+                textSnow.left + (i + Math.random()) * TEXT_SNOW_STEP,
+                textSnow.top + col.top - col.h * Math.random(),
+                l.side * (4 + Math.random() * 20),
+                Math.random() * 20
+              );
+            }
+          }
+        }
+      }
+
+      function drawTextSnow() {
+        if (!textSnow) return;
+        const { cols, left, top } = textSnow;
+        const step = TEXT_SNOW_STEP;
+        ctx.save();
+        ctx.fillStyle = 'rgba(243, 242, 238, 0.94)';
+        ctx.beginPath();
+        let i = 0;
+        while (i < cols.length) {
+          if (cols[i].top === null || cols[i].h < 0.25) {
+            i++;
+            continue;
+          }
+          // Непрерывный участок снега в пределах одной буквы без резких обрывов
+          let j = i;
+          while (
+            linkedColumns(cols, j, j + 1) &&
+            cols[j + 1].h >= 0.25 &&
+            Math.abs(cols[j + 1].top - cols[j].top) <= step * 3
+          ) j++;
+
+          const xAt = (k) => left + (k + 0.5) * step;
+          const yAt = (k) => top + cols[k].top - cols[k].h;
+          const baseAt = (k) => top + cols[k].top + 0.8;
+          ctx.moveTo(xAt(i) - step * 0.5, baseAt(i));
+          ctx.quadraticCurveTo(xAt(i) - step * 0.5, yAt(i), xAt(i), yAt(i));
+          for (let k = i; k < j; k++) {
+            ctx.quadraticCurveTo(xAt(k), yAt(k), (xAt(k) + xAt(k + 1)) / 2, (yAt(k) + yAt(k + 1)) / 2);
+          }
+          ctx.quadraticCurveTo(xAt(j) + step * 0.5, yAt(j), xAt(j) + step * 0.5, baseAt(j));
+          for (let k = j; k >= i; k--) ctx.lineTo(xAt(k), baseAt(k));
+          ctx.closePath();
+          i = j + 1;
+        }
+        ctx.fill();
+        ctx.restore();
       }
 
       /**
@@ -3519,12 +3855,20 @@
 
         const cfg = WEATHER_CONFIG[weatherMode];
         const gust = Math.sin(simTime * 0.7) * cfg.windGust;
+        syncTextSnow();
 
         // 1. Обновляем падающие снежинки
         for (let i = 0; i < flakes.length; i++) {
           const f = flakes[i];
+          const prevY = f.y;
           f.y += f.vy * dt;
           f.x += (cfg.windBase + gust + f.vxDrift + Math.sin(simTime * f.swayFreq + f.phase) * f.swayAmp) * dt;
+
+          // Оседание на буквы поздравления
+          if (f.landsOnText && landFlakeOnText(f, prevY, cfg.deposit)) {
+            flakes[i] = createFlake(false);
+            continue;
+          }
 
           // Проверяем оседание на сугроб парящего островка
           if (
@@ -3551,6 +3895,9 @@
 
         // 2. Естественное сглаживание сугроба
         relaxDrift();
+        updateTextSnow(dt);
+        updateEdgeSlides(dt);
+        updateGrains(dt, cfg.windBase + gust);
 
         // 3. Обновляем физику снежков
         updateStacks(0);
@@ -3995,6 +4342,9 @@
         // Фейерверк в небе позади островка
         drawFirework();
 
+        // Снег на буквах поздравления
+        drawTextSnow();
+
         // 2. Парящий островок
         drawFloatingIsland();
 
@@ -4034,6 +4384,9 @@
           ctx.fill();
           ctx.restore();
         }
+
+        // Крупинки, осыпающиеся с букв и краёв островка
+        drawGrains();
 
         // 6. Облака снежной пыли
         for (let i = 0; i < puffs.length; i++) {
@@ -4145,6 +4498,12 @@
         buildIslandGeometry();
         updateLayout(false);
         syncFlakeCount();
+        // Шрифт мог догрузиться позже — тогда контур букв снимаем заново
+        if (document.fonts && document.fonts.addEventListener) {
+          document.fonts.addEventListener('loadingdone', () => {
+            if (textSnow) textSnow.width = 0;
+          });
+        }
         lastFrameTime = performance.now();
         animFrameId = requestAnimationFrame(animate);
       };
